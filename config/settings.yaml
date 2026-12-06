@@ -1,0 +1,44 @@
+# FultosAgent default settings (config/settings.yaml)
+# Layers: config/settings.yaml -> config/permissions.yaml -> .env -> env vars
+agent:
+  max_steps: 40
+  max_task_seconds: 600
+  max_parallel_tasks: 1
+  progress_mode: key_steps        # off | key_steps | every_step
+  quiet_hours: ""                 # e.g. "23:00-08:00"
+
+cursor:
+  enabled: true
+  svg_path: assets/cursor.svg
+  size_px: 28
+  hotspot: [0, 0]
+  speed: fast                     # fast | normal | human
+  show_label: true
+
+input:
+  mode: auto                      # auto | uia | postmsg | real
+  pause_when_user_active: true
+  restore_cursor_position: true
+
+screen:
+  max_image_edge: 1280
+  capture_format: png
+
+storage:
+  screenshot_retention_days: 7
+  db_path: data/fultos.db
+
+security:
+  mode: normal                    # strict | normal | trusted
+  confirm_timeout_s: 120
+  kill_hotkey: "ctrl+alt+shift+k"
+
+channels:
+  telegram:
+    enabled: true
+  voice:
+    enabled: false
+
+api:
+  host: 127.0.0.1
+  port: 8765

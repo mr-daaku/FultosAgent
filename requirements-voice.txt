@@ -1,0 +1,5 @@
+# Phase 3 (voice) - install only when building voice support
+# faster-whisper
+# edge-tts
+# sounddevice
+# openwakeword

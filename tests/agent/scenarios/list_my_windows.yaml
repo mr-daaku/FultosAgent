@@ -1,0 +1,12 @@
+# 14 §4 scenario format — T1.5 acceptance check: "list my windows" with fake LLM.
+name: list_my_windows
+input: "list my windows"
+fake_llm:
+  - tool: windows.list_windows
+    args: {}
+  - tool: meta.done
+    args: {summary: "Listed your open windows."}
+expect:
+  tool_sequence: [windows.list_windows, meta.done]
+  final_contains: "windows"
+  max_steps: 5

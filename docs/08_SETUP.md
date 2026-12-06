@@ -1,0 +1,131 @@
+# 08 — SETUP
+
+Target: Windows 10/11, Python 3.11 or 3.12 (64-bit). Run PowerShell as normal user (admin only if the owner wants to control elevated windows).
+
+## 1. Prerequisites
+- Python 3.11+ (`py --version`), Git, VS Code (optional).
+- A Telegram bot token (BotFather) and the owner's numeric Telegram user id.
+- An API key for the LLM provider (NVIDIA NIM: build.nvidia.com → get API key).
+
+## 2. Telegram bot
+1. Open `@BotFather` → `/newbot` → name + username → copy token → `TELEGRAM_BOT_TOKEN`.
+2. Get owner id: message `@userinfobot` → copy numeric id → `OWNER_TELEGRAM_ID`.
+3. In BotFather: `/setprivacy` → Enable (bot ignores groups), `/setjoingroups` → Disable.
+
+## 3. Install
+```powershell
+cd FultosAgent
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -U pip
+pip install -r requirements.txt
+copy .env.example .env     # then edit .env
+```
+
+## 4. `.env.example`
+```
+# Telegram
+TELEGRAM_BOT_TOKEN=
+OWNER_TELEGRAM_ID=
+
+# Local API
+FULTOS_API_TOKEN=            # auto-generated on first run if empty
+FULTOS_API_PORT=8765
+
+# Model provider keys (names referenced by models.json → api_key_env)
+NVIDIA_API_KEY_FAST=
+NVIDIA_API_KEY_REASONING=
+NVIDIA_API_KEY_VISION=
+NVIDIA_API_KEY_CODING=
+NVIDIA_API_KEY_ASR=
+NVIDIA_API_KEY_TTS=
+
+# Optional
+LOG_LEVEL=INFO
+```
+Keys are added by the OWNER himself. The builder AI must never invent or hard-code keys.
+
+## 5. `models.json` (example shape — owner fills ids/keys)
+```json
+{
+  "models": [
+    {"name": "fast-main",     "model_id": "<model id from provider>", "task": "fast",
+     "base_url": "https://integrate.api.nvidia.com/v1", "api_key_env": "NVIDIA_API_KEY_FAST",
+     "supports_tools": true, "max_tokens": 2048, "temperature": 0.2, "fallbacks": []},
+    {"name": "reasoning-main","model_id": "<model id>", "task": "reasoning",
+     "base_url": "https://integrate.api.nvidia.com/v1", "api_key_env": "NVIDIA_API_KEY_REASONING",
+     "supports_tools": true, "max_tokens": 4096, "temperature": 0.3, "fallbacks": ["fast-main"]},
+    {"name": "vision-main",   "model_id": "<model id>", "task": "vision",
+     "base_url": "https://integrate.api.nvidia.com/v1", "api_key_env": "NVIDIA_API_KEY_VISION",
+     "supports_tools": false, "max_tokens": 1024, "temperature": 0.1, "fallbacks": []}
+  ]
+}
+```
+Allowed `task` values: `fast, reasoning, coding, vision, embedding, asr, tts`.
+
+## 6. `config/settings.yaml` (defaults to create)
+```yaml
+agent: {max_steps: 40, max_task_seconds: 600, max_parallel_tasks: 1, progress_mode: key_steps, quiet_hours: ""}
+cursor: {enabled: true, svg_path: assets/cursor.svg, size_px: 28, hotspot: [0, 0], speed: fast, show_label: true}
+input: {mode: auto, pause_when_user_active: true, restore_cursor_position: true}
+screen: {max_image_edge: 1280, capture_format: png}
+storage: {screenshot_retention_days: 7, db_path: data/fultos.db}
+security: {mode: normal, confirm_timeout_s: 120, kill_hotkey: "ctrl+alt+shift+k"}
+channels: {telegram: {enabled: true}, voice: {enabled: false}}
+api: {host: 127.0.0.1, port: 8765}
+```
+
+## 7. First run
+```powershell
+python main.py --check      # validates env, models.json, permissions, DB, overlay, Telegram token
+python main.py              # starts normally (tray icon + Telegram "Fultos online")
+python main.py --debug      # console window + verbose logs
+```
+
+## 8. Run in background / autostart
+```powershell
+python scripts/install_autostart.py     # Task Scheduler "At log on", runs pythonw.exe main.py
+python scripts/uninstall_autostart.py
+```
+For the exe: `python scripts/build_exe.py` → `dist/FultosAgent.exe` (PyInstaller `--noconsole --onefile`, bundle `assets/`, `config/`, `models.json`). Antivirus may flag unsigned automation exes — add an exclusion for `dist/`.
+
+## 9. requirements.txt (pin ranges)
+```
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.7
+pydantic-settings>=2.3
+pyyaml>=6
+httpx>=0.27
+openai>=1.40
+python-telegram-bot[job-queue]>=21
+aiosqlite>=0.20
+loguru>=0.7
+PySide6>=6.7
+pywin32>=306
+pywinauto>=0.6.8
+pyautogui>=0.9.54
+pynput>=1.7
+mss>=9.0
+Pillow>=10.3
+psutil>=6.0
+pystray>=0.19
+rapidocr-onnxruntime>=1.3
+keyring>=25
+send2trash>=1.8
+pycaw>=20240210
+screen-brightness-control>=0.23
+mcp>=1.2
+apscheduler>=3.10
+# Phase 3 (voice) — keep in requirements-voice.txt
+# faster-whisper, edge-tts, sounddevice, openwakeword
+# dev: requirements-dev.txt → pytest, pytest-asyncio, pytest-cov, ruff, mypy, respx
+```
+
+## 10. Common setup problems
+| Problem | Fix |
+|---|---|
+| `PySide6` import error | use 64-bit Python 3.11/3.12; reinstall `pip install --force-reinstall PySide6` |
+| Telegram 409 Conflict | another instance polling; close old process |
+| Cursor offset on laptop | DPI scaling; make sure `SetProcessDpiAwareness(2)` runs before any GUI import |
+| Cannot control an app | app is elevated (run Fultos as admin) or protected (UAC prompt, secure desktop) |

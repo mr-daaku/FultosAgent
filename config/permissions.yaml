@@ -1,0 +1,31 @@
+# Per-tool / per-path / per-command rules (config/permissions.yaml)
+# Loaded by fultos/security/permissions.py (rules enforced from T2.1).
+tools:
+  disabled: []                    # e.g. ["system.power", "files.delete_file"] - hidden from LLM
+  require_confirm: []             # e.g. ["shell.run_command", "files.write_file"]
+
+paths:
+  deny:                           # always blocked for read AND write
+    - 'C:\Windows\System32'
+    - 'C:\Windows\SysWOW64'
+    - '%USERPROFILE%\.ssh'
+    - '%APPDATA%\*\Login Data'
+    - '%USERPROFILE%\Desktop\wallet*'
+    - '.env'
+  allow_write: []                 # optional write allow-list; empty = unrestricted (minus deny)
+
+commands:
+  blocked: []                     # extra deny patterns on top of risk_classifier blocklist
+  safe_readonly:                  # read-only commands classified SAFE
+    - dir
+    - ls
+    - Get-ChildItem
+    - type
+    - cat
+    - whoami
+    - ipconfig
+    - Get-Process
+    - Get-Service
+
+mcp:
+  expose: []                      # tool names allowed for MCP server mode (default: SAFE + LOW)

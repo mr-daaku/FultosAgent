@@ -1,0 +1,68 @@
+﻿# 09 â€” PROJECT IMPLEMENTATION (roadmap + ordered build plan)
+
+This is the builder AI's **work order**. Do tasks strictly in order. After each task: run its checks, tick the box, update `docs/CHANGELOG.md`. Never start a task whose dependencies aren't ticked. Never create files outside `07_FILE_TREE.md`.
+
+## Working rules for the builder AI
+1. Read `README.md`, then docs `01`â†’`08` before writing code. Re-read the relevant doc before each task.
+2. One task = small diff. Commit message: `T<id>: <summary>`.
+3. Every tool file follows the contract in `03_ARCHITECTURE.md Â§8` and has a unit test in the mirrored `tests/` path.
+4. No source file over ~200 lines. Split by responsibility instead.
+5. No hard-coded secrets, paths, or model ids. Use config.
+6. Don't add dependencies not listed in `08_SETUP.md` without noting it in CHANGELOG.
+7. If a spec is ambiguous, choose the simplest option consistent with the docs and write the decision to `docs/DECISIONS.md` â€” don't stop to ask unless it's security-related.
+8. Don't "improve" or refactor unrelated files. Don't remove tests to make them pass.
+9. At each phase end run the full test suite + the phase's acceptance checks.
+
+## PHASE 0 â€” Scaffold (foundation)
+- [x] **T0.1** Create folder tree + empty `__init__.py`, `pyproject.toml`, `requirements*.txt`, `.gitignore`, `.env.example`, config files. *Check:* `python -c "import fultos"`.
+- [x] **T0.2** `core/config.py` (yaml + .env, pydantic-settings), `utils/paths.py`. *Check:* config loads, missing key gives clear error.
+- [x] **T0.3** `core/logger.py` â€” per-category sinks into `logs/<category>.log`, rotation 10 MB Ã— 5, secret redaction filter. *Check:* test writes to `mouse.log`.
+- [x] **T0.4** `storage/db.py` + `001_init.sql` + migrations runner + all repositories. *Check:* repo unit tests.
+- [x] **T0.5** `core/event_bus.py`, `core/errors.py`, `core/lifecycle.py` (single instance, DPI awareness).
+- [x] **T0.6** `tools/base.py`, `tools/registry.py` (auto-discovery, timeout, error isolation, audit hook stub). *Check:* a dummy tool registers; a broken tool file is skipped without crashing.
+- [x] **T0.7** `main.py` + `core/app.py` skeleton, `--check`, `--debug` flags.
+
+## PHASE 1 â€” Core agent (MVP: Telegram text â†’ real PC actions)
+- [x] **T1.1** `integrations/openai_compat.py`, `brain/llm_client.py` (retries, timeout, streaming, tool calls), `brain/model_router.py`, `models.json` loader. *Check:* fake-server test + live smoke via `scripts/dev_tool.py`.
+- [x] **T1.2** `security/auth.py`, `security/audit.py`, `security/permissions.py`, `security/risk_classifier.py`, `security/gate.py` (confirm flow stubbed as auto-deny for HIGH until T1.9).
+- [x] **T1.3** Drivers: `drivers/screen/capture.py, monitors.py`, `drivers/windows/win_api.py, processes.py`, `drivers/shell/powershell.py, cmd.py`.
+- [x] **T1.4** Tools (safe first): `meta/done, ask_user, wait`; `screen/screenshot`; `windows/list_windows, list_processes`; `files/list_dir, read_file`; `system/system_info, clipboard_get`; `shell/run_command`. One tool at a time with tests.
+- [x] **T1.5** `brain/prompts/system.md`, `context_builder.py`, `loop_guard.py`, `agent_loop.py`, `core/task_manager.py`. *Check:* scenario test "list my windows" with fake LLM.
+- [x] **T1.6** `channels/base.py` + `channels/telegram/*` (auth, text handler, commands `/start /status /stop /screenshot`, formatter, progress message editing). *Check:* e2e: message â†’ task â†’ reply.
+- [ ] **T1.7** Input drivers `drivers/input/*` (`sendinput_driver` first, then `uia_driver`, `postmsg_driver`, `selector`, `user_activity`).
+- [ ] **T1.8** Overlay: `cursor/overlay_process.py`, `animator.py`, `overlay_client.py`, `cursor_state.py`; protocol from `05_API.md Â§4`. *Check:* `scripts/dev_tool.py cursor move 500 500` shows the SVG cursor gliding; overlay crash doesn't kill app.
+- [ ] **T1.9** Mouse/keyboard tools: `mouse/move, click, double_click, right_click, drag, scroll`, `keyboard/type_text, press_key, hotkey`, `windows/focus_window, open_app, close_app, minimize, maximize, close_window, ui_tree, ui_click`. Each moves the overlay first.
+- [ ] **T1.10** Confirmation flow: `security/confirmation.py` + `channels/telegram/confirm_buttons.py` (Allow once / Allow for task / Deny, timeout). Replace the T1.2 stub.
+- [ ] **T1.11** Remaining tools: `files/write_file, move_file, copy_file, delete_file (recycle bin), search_files, zip_files`; `shell/run_script, start_background, stop_background`; `system/*`; `browser/*`; `screen/ocr, find_text, find_image, describe`.
+- [ ] **T1.12** Tray (`tray/tray.py`), kill switch (`security/kill_switch.py`, `core/hotkeys.py`).
+- [ ] **T1.13** FastAPI (`api/*`) minimal: health, status, tasks, control, tools, ws.
+- **Phase 1 acceptance:** PRD Â§7 criteria 1,2,3,4,5,7 pass.
+
+## PHASE 2 â€” Safety, memory, automation
+- [ ] **T2.1** `security/injection_guard.py`, full permissions.yaml rules (path allow/deny, command patterns), security tests.
+- [ ] **T2.2** Memory: `brain/memory.py`, `memory/remember, recall, forget`, FTS search, auto-memory extraction, `/memory` command.
+- [ ] **T2.3** `brain/planner.py`, `verifier.py`, `compaction.py`.
+- [ ] **T2.4** Scheduler: `scheduler/scheduler.py`, `schedule/*` tools, `/schedule` command.
+- [ ] **T2.5** Watchers: `screen/watch, unwatch`, `drivers/screen/diff.py`, `scheduler/watcher_runner.py`.
+- [ ] **T2.6** Remaining API routes, screenshot retention job, DB backup job.
+- [ ] **T2.7** Autostart scripts, `--check` completeness, notification polish.
+- **Acceptance:** PRD criterion 6 + watcher demo ("tell me when download ends").
+
+## PHASE 3 â€” Voice
+- [ ] **T3.1** Telegram voice notes â†’ `integrations/whisper_local.py` or NIM ASR â†’ same task pipeline (`channels/telegram/media.py`).
+- [ ] **T3.2** TTS (`channels/voice/tts.py`, `integrations/edge_tts_provider.py`), `/voice on|off`.
+- [ ] **T3.3** Live mic: `mic_stream.py` (VAD), `wake_word.py`, `stt.py`, `voice_channel.py`, barge-in, earcons.
+- **Acceptance:** say "Hey Fultos, open notepad" â†’ done + spoken confirmation.
+
+## PHASE 4 â€” Ecosystem & release
+- [ ] **T4.1** MCP client + server (`12_MCP_CONNECTION.md`).
+- [ ] **T4.2** Plugin loader for external tool folders (`plugins/` dir, same contract).
+- [ ] **T4.3** Packaging `scripts/build_exe.py`, versioning, optional auto-update check.
+- [ ] **T4.4** Performance pass vs budget in `03_ARCHITECTURE.md Â§12`; security review against `11_AUTH_AND_SECURITY.md` checklist; full QA per `14_TESTING_QA.md`.
+
+## Definition of Done (per task)
+Code + type hints â€¢ unit test â€¢ logs added (category log) â€¢ audit/events emitted â€¢ docs/File-tree updated if paths changed â€¢ CHANGELOG line â€¢ ruff + mypy clean â€¢ no secrets.
+
+## Progress log
+Keep `docs/CHANGELOG.md` as: `YYYY-MM-DD T<id> â€” summary â€” files touched`.
+

@@ -1,0 +1,127 @@
+# 07 — FILE TREE (single source of truth for paths)
+
+Rule: **one feature = one file**, grouped by category folder. A bug in a feature means opening only that feature's file (plus `base.py` if the contract is involved). The builder AI must create files EXACTLY at these paths. New feature → add file in the right category + add a line to this tree.
+
+```
+FultosAgent/
+├── README.md
+├── main.py                         # entrypoint: starts core, channels, api, tray
+├── pyproject.toml
+├── requirements.txt
+├── .env.example                    # all keys, empty values
+├── .gitignore
+├── models.json                     # model entries: name, model_id, task(role), base_url, api_key_env, fallbacks
+├── mcp_servers.json                # external MCP servers to connect to
+├── assets/
+│   ├── cursor.svg                  # OWNER puts his cursor here
+│   ├── tray_icon.png
+│   └── sounds/ (listening.wav, done.wav, error.wav)
+├── config/
+│   ├── settings.yaml               # defaults (agent, cursor, input, storage, channels)
+│   └── permissions.yaml            # per-tool/per-path/per-command rules
+├── docs/                           # the 15 spec files + CHANGELOG.md
+├── data/                           # runtime (gitignored): fultos.db, screenshots/, artifacts/, backups/
+├── logs/                           # runtime (gitignored): core.log, mouse.log, shell.log …
+├── scripts/
+│   ├── install_autostart.py        # Task Scheduler / Run key
+│   ├── uninstall_autostart.py
+│   ├── build_exe.py                # PyInstaller
+│   ├── backup_db.py
+│   └── dev_tool.py                 # run one tool from CLI
+├── fultos/
+│   ├── __init__.py                 # __version__, API_VERSION
+│   ├── core/
+│   │   ├── app.py                  # wires everything, start/stop
+│   │   ├── checks.py               # --check items (split from app.py at T1.6)
+│   │   ├── config.py               # loads yaml + .env (pydantic-settings)
+│   │   ├── logger.py               # per-category loguru sinks
+│   │   ├── event_bus.py
+│   │   ├── task_manager.py         # create/queue/cancel/pause tasks
+│   │   ├── lifecycle.py            # single-instance mutex, signals, graceful shutdown
+│   │   ├── hotkeys.py              # global kill-switch hotkey
+│   │   └── errors.py
+│   ├── brain/                      # see 06_AGENT.md
+│   │   ├── agent_loop.py  context_builder.py  llm_client.py  model_router.py
+│   │   ├── planner.py  memory.py  compaction.py  loop_guard.py  verifier.py
+│   │   └── prompts/ (system.md planner.md verifier.md compaction.md vision_describe.md)
+│   ├── security/
+│   │   ├── auth.py                 # owner check (telegram id, api token)
+│   │   ├── gate.py                 # security.gate(): allow/confirm/deny
+│   │   ├── risk_classifier.py      # tool+args → Risk
+│   │   ├── permissions.py          # loads permissions.yaml, path/command rules
+│   │   ├── confirmation.py         # pending confirmations, timeouts
+│   │   ├── kill_switch.py
+│   │   ├── audit.py                # writes audit_log
+│   │   ├── secrets.py              # keyring + .env access, redaction
+│   │   └── injection_guard.py      # marks untrusted content, strips tool-like text
+│   ├── tools/
+│   │   ├── base.py                 # Tool, ToolResult, Risk, ToolContext
+│   │   ├── registry.py             # auto-discovery + execute()
+│   │   ├── mouse/      click.py double_click.py right_click.py move.py drag.py scroll.py
+│   │   ├── keyboard/   type_text.py press_key.py hotkey.py
+│   │   ├── screen/     screenshot.py ocr.py find_text.py find_image.py describe.py watch.py unwatch.py
+│   │   ├── windows/    list_windows.py focus_window.py minimize.py maximize.py close_window.py
+│   │   │               open_app.py close_app.py list_processes.py kill_process.py ui_tree.py ui_click.py
+│   │   ├── shell/      run_command.py run_script.py start_background.py stop_background.py
+│   │   ├── files/      list_dir.py read_file.py write_file.py move_file.py copy_file.py
+│   │   │               delete_file.py search_files.py zip_files.py
+│   │   ├── system/     volume.py brightness.py clipboard_get.py clipboard_set.py notify.py
+│   │   │               lock_screen.py power.py system_info.py
+│   │   ├── browser/    open_url.py web_search.py download_file.py
+│   │   ├── memory/     remember.py recall.py forget.py
+│   │   ├── schedule/   add_schedule.py list_schedules.py remove_schedule.py
+│   │   └── meta/       ask_user.py wait.py done.py load_tools.py
+│   ├── drivers/
+│   │   ├── input/      base.py uia_driver.py postmsg_driver.py sendinput_driver.py selector.py user_activity.py
+│   │   ├── screen/     capture.py monitors.py diff.py ocr_engine.py
+│   │   ├── windows/    win_api.py processes.py
+│   │   └── shell/      powershell.py cmd.py
+│   ├── cursor/
+│   │   ├── overlay_client.py       # spawns/controls the overlay child process
+│   │   ├── overlay_process.py      # PySide6 transparent click-through window
+│   │   ├── animator.py             # easing, bezier, ripple
+│   │   └── cursor_state.py
+│   ├── channels/
+│   │   ├── base.py                 # Channel ABC: start(), stop(), send(OutboundEvent)
+│   │   ├── telegram/   bot.py handlers.py auth.py formatter.py confirm_buttons.py media.py
+│   │   └── voice/      stt.py tts.py wake_word.py mic_stream.py voice_channel.py   # Phase 3
+│   ├── api/
+│   │   ├── server.py  schemas.py  deps.py
+│   │   └── routes/     status.py tasks.py control.py tools.py confirm.py memory.py
+│   │                   schedules.py watchers.py screen.py logs.py config.py ws.py
+│   ├── scheduler/      scheduler.py watcher_runner.py
+│   ├── mcp/            client.py server.py bridge.py
+│   ├── integrations/   nvidia_nim.py openai_compat.py edge_tts_provider.py
+│   │                   whisper_local.py telegram_files.py
+│   ├── storage/
+│   │   ├── db.py  migrations/001_init.sql
+│   │   └── repositories/ tasks_repo.py steps_repo.py messages_repo.py memories_repo.py
+│   │                     confirmations_repo.py audit_repo.py schedules_repo.py
+│   │                     watchers_repo.py settings_repo.py tool_stats_repo.py
+│   ├── tray/           tray.py
+│   └── utils/          paths.py time.py text.py retry.py image.py winutil.py
+└── tests/
+    ├── conftest.py     fakes/ (fake_llm.py fake_driver.py fake_overlay.py)
+    ├── unit/           tools/<category>/test_<feature>.py, security/, brain/, storage/, channels/
+    ├── integration/    test_notepad_flow.py test_telegram_flow.py test_api.py
+    ├── agent/           test_scenarios.py + scenarios/*.yaml (14 §4 task scripts)
+    └── security/       test_blocklist.py test_injection.py test_auth.py
+```
+
+## Naming rules
+- Tool name = `<folder>.<file stem>` → `tools/mouse/click.py` = `mouse.click`. Registry enforces this match.
+- Test file mirrors source path. Log file = category name (`mouse.log`).
+- Config keys in `settings.yaml` mirror folder names (`cursor:`, `input:`, `agent:` …).
+- Python: snake_case files, PascalCase classes, type hints everywhere, async by default for I/O.
+
+## "Where do I look when X breaks?" quick map
+| Symptom | Open |
+|---|---|
+| Click lands in wrong place | `tools/mouse/click.py`, `drivers/screen/monitors.py` (DPI) |
+| Cursor overlay missing/jerky | `cursor/overlay_process.py`, `cursor/animator.py` |
+| Bot doesn't reply | `channels/telegram/handlers.py`, `security/auth.py` |
+| Confirmation buttons dead | `channels/telegram/confirm_buttons.py`, `security/confirmation.py` |
+| Command blocked wrongly | `security/risk_classifier.py`, `config/permissions.yaml` |
+| Agent loops forever | `brain/loop_guard.py`, `brain/prompts/system.md` |
+| Model errors/timeouts | `brain/llm_client.py`, `models.json` |
+| Tool not found | `tools/registry.py`, the tool file import error in `logs/core.log` |

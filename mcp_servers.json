@@ -1,0 +1,9 @@
+{
+  "servers": {
+    "filesystem": {"transport": "stdio", "command": "npx",
+                   "args": ["-y", "@modelcontextprotocol/server-filesystem", "D:\\Work"],
+                   "enabled": false, "risk": 3, "timeout_s": 30},
+    "my-remote":  {"transport": "http", "url": "https://example.com/mcp",
+                   "headers_env": {"Authorization": "MCP_REMOTE_TOKEN"}, "enabled": false, "risk": 3}
+  }
+}
