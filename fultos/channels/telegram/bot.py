@@ -158,8 +158,10 @@ class TelegramChannel(Channel):
         if self._app is None:
             return False
         try:
+            pieces = outgoing(text)
             await self._app.bot.edit_message_text(
-                text, chat_id=chat_id, message_id=message_id, parse_mode="MarkdownV2"
+                pieces[0] if pieces else text,
+                chat_id=chat_id, message_id=message_id, parse_mode="MarkdownV2",
             )
             return True
         except Exception as exc:  # noqa: BLE001 — "not modified" etc. is benign

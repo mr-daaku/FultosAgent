@@ -73,6 +73,8 @@ class CompatClient:
                                    "temperature": self.entry.temperature,
                                    "max_tokens": self.entry.max_tokens,
                                    **self.entry.extra_body}
+        payload["messages"] = _encode_messages(payload["messages"])
+        tools = _encode_tools(tools)
         if tools and self.entry.supports_tools:
             payload["tools"], payload["tool_choice"] = tools, "auto"
         elif tools:  # ReAct JSON fallback: tools described in-prompt (13 §1)
@@ -140,6 +142,38 @@ def _backoff(attempt: int) -> float:
     return min(2**attempt + random.uniform(0, 1), 8.0)
 
 
+def _wire(name: str) -> str:
+    """NIM & most providers reject '.' in function names: category.feature -> category__feature."""
+    return name.replace(".", "__")
+def _unwire(name: str) -> str:
+    return name.replace("__", ".")
+def _encode_tools(tools: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+    if not tools:
+        return tools
+    out = []
+    for t in tools:
+        fn = dict(t.get("function", {}))
+        if isinstance(fn.get("name"), str):
+            fn["name"] = _wire(fn["name"])
+        out.append({**t, "function": fn})
+    return out
+def _encode_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out = []
+    for m in messages:
+        m = dict(m)
+        if isinstance(m.get("name"), str):
+            m["name"] = _wire(m["name"])
+        if isinstance(m.get("tool_calls"), list):
+            calls = []
+            for c in m["tool_calls"]:
+                if isinstance(c, dict) and isinstance(c.get("function"), dict):
+                    fn = dict(c["function"])
+                    fn["name"] = _wire(str(fn.get("name", "")))
+                    c = {**c, "function": fn}
+                calls.append(c)
+            m["tool_calls"] = calls
+        out.append(m)
+    return out
 def _finish(content: Any, raw_calls: Any) -> tuple[str, list[ToolCall]]:
     """Text + tool calls from one message; a bare-JSON ReAct reply is unwrapped."""
     calls, text = _collect_calls(raw_calls), content or ""
@@ -147,7 +181,7 @@ def _finish(content: Any, raw_calls: Any) -> tuple[str, list[ToolCall]]:
         parsed = _try_react_json(text)
         if parsed is not None:
             text, calls = parsed
-    return text, calls
+    return text, [ToolCall(c.id, _unwire(c.name), c.arguments) for c in calls]
 
 
 def _collect_calls(raw: Any) -> list[ToolCall]:

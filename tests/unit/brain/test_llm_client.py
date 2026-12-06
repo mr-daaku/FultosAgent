@@ -108,7 +108,7 @@ async def test_tools_are_forwarded_to_the_provider() -> None:
                                                    "parameters": {"type": "object"}}}]
         client = LLMClient(ModelRouter([make("fast-main", fake.base_url)]))
         await client.chat(MESSAGES, task_text="hi", tools=tools)
-        assert fake.requests[0]["body"]["tools"] == tools
+        assert fake.requests[0]["body"]["tools"][0]["function"]["name"] == "meta__done"
     finally:
         fake.close()
 

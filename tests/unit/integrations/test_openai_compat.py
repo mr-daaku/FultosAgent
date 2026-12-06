@@ -54,7 +54,8 @@ async def test_chat_success_sends_payload_and_parses_usage(fake: FakeNIM) -> Non
     assert (reply.usage.tokens_in, reply.usage.tokens_out) == (12, 7)
     assert reply.latency_ms >= 0 and reply.finish_reason == "stop"
     sent = fake.requests[0]["body"]
-    assert sent["model"] == "fake/model-1" and sent["tools"] == TOOLS
+    assert sent["model"] == "fake/model-1"
+    assert sent["tools"][0]["function"]["name"] == "mouse__click"
     assert sent["tool_choice"] == "auto"
 
 
