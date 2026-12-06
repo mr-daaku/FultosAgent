@@ -24,3 +24,5 @@ screen-brightness-control>=0.23
 mcp>=1.2
 apscheduler>=3.10
 # Phase 3 (voice) - keep in requirements-voice.txt
+rapidocr
+onnxruntime

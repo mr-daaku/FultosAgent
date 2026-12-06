@@ -1,13 +1,126 @@
 {
   "models": [
-    {"name": "fast-main", "model_id": "<model id from provider>", "task": "fast",
-     "base_url": "https://integrate.api.nvidia.com/v1", "api_key_env": "NVIDIA_API_KEY_FAST",
-     "supports_tools": true, "max_tokens": 2048, "temperature": 0.2, "fallbacks": []},
-    {"name": "reasoning-main", "model_id": "<model id>", "task": "reasoning",
-     "base_url": "https://integrate.api.nvidia.com/v1", "api_key_env": "NVIDIA_API_KEY_REASONING",
-     "supports_tools": true, "max_tokens": 4096, "temperature": 0.3, "fallbacks": ["fast-main"]},
-    {"name": "vision-main", "model_id": "<model id>", "task": "vision",
-     "base_url": "https://integrate.api.nvidia.com/v1", "api_key_env": "NVIDIA_API_KEY_VISION",
-     "supports_tools": false, "max_tokens": 1024, "temperature": 0.1, "fallbacks": []}
+    {
+      "name": "fast-main",
+      "model_id": "nvidia/nemotron-3.5-bolt-e4b",
+      "task": "fast",
+      "base_url": "https://integrate.api.nvidia.com/v1",
+      "api_key_env": "NVIDIA_API_KEY_FAST",
+      "supports_tools": true,
+      "supports_vision": false,
+      "max_tokens": 2048,
+      "temperature": 0.2,
+      "timeout_s": 60,
+      "fallbacks": [
+        "fast-backup"
+      ],
+      "extra_body": {}
+    },
+    {
+      "name": "fast-backup",
+      "model_id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "task": "fast",
+      "base_url": "https://integrate.api.nvidia.com/v1",
+      "api_key_env": "NVIDIA_API_KEY_FAST",
+      "supports_tools": true,
+      "supports_vision": false,
+      "max_tokens": 2048,
+      "temperature": 0.2,
+      "timeout_s": 60,
+      "fallbacks": [],
+      "extra_body": {}
+    },
+    {
+      "name": "reasoning-main",
+      "model_id": "stepfun-ai/step-5-preview",
+      "task": "reasoning",
+      "base_url": "https://integrate.api.nvidia.com/v1",
+      "api_key_env": "NVIDIA_API_KEY_REASONING",
+      "supports_tools": true,
+      "supports_vision": false,
+      "max_tokens": 4096,
+      "temperature": 0.3,
+      "timeout_s": 120,
+      "fallbacks": [
+        "reasoning-backup",
+        "fast-main"
+      ],
+      "extra_body": {}
+    },
+    {
+      "name": "reasoning-backup",
+      "model_id": "nvidia/nemotron-3-ultra-550b-a55b",
+      "task": "reasoning",
+      "base_url": "https://integrate.api.nvidia.com/v1",
+      "api_key_env": "NVIDIA_API_KEY_REASONING",
+      "supports_tools": true,
+      "supports_vision": false,
+      "max_tokens": 4096,
+      "temperature": 0.3,
+      "timeout_s": 120,
+      "fallbacks": [],
+      "extra_body": {}
+    },
+    {
+      "name": "coding-main",
+      "model_id": "thinkingmachines/inkling-2-small",
+      "task": "coding",
+      "base_url": "https://integrate.api.nvidia.com/v1",
+      "api_key_env": "NVIDIA_API_KEY_CODING",
+      "supports_tools": false,
+      "supports_vision": false,
+      "max_tokens": 4096,
+      "temperature": 0.2,
+      "timeout_s": 120,
+      "fallbacks": [
+        "coding-backup",
+        "reasoning-main"
+      ],
+      "extra_body": {}
+    },
+    {
+      "name": "coding-backup",
+      "model_id": "stepfun-ai/step-5-preview",
+      "task": "coding",
+      "base_url": "https://integrate.api.nvidia.com/v1",
+      "api_key_env": "NVIDIA_API_KEY_CODING",
+      "supports_tools": false,
+      "supports_vision": false,
+      "max_tokens": 4096,
+      "temperature": 0.2,
+      "timeout_s": 120,
+      "fallbacks": [],
+      "extra_body": {}
+    },
+    {
+      "name": "vision-main",
+      "model_id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "task": "vision",
+      "base_url": "https://integrate.api.nvidia.com/v1",
+      "api_key_env": "NVIDIA_API_KEY_VISION",
+      "supports_tools": false,
+      "supports_vision": true,
+      "max_tokens": 1024,
+      "temperature": 0.1,
+      "timeout_s": 90,
+      "fallbacks": [
+        "vision-backup"
+      ],
+      "extra_body": {}
+    },
+    {
+      "name": "vision-backup",
+      "model_id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "task": "vision",
+      "base_url": "https://integrate.api.nvidia.com/v1",
+      "api_key_env": "NVIDIA_API_KEY_VISION",
+      "supports_tools": false,
+      "supports_vision": true,
+      "max_tokens": 1024,
+      "temperature": 0.1,
+      "timeout_s": 90,
+      "fallbacks": [],
+      "extra_body": {}
+    }
   ]
 }
