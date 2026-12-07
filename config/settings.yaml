@@ -10,9 +10,10 @@ agent:
 cursor:
   enabled: true
   svg_path: assets/cursor.svg
-  size_px: 28
-  hotspot: [0, 0]
-  speed: fast                     # fast | normal | human
+  size_px: 48
+  hotspot: [24, 14]
+  speed: normal                   # fast | normal | human
+  keep_visible: true
   show_label: true
 
 input:
@@ -23,6 +24,7 @@ input:
 screen:
   max_image_edge: 1280
   capture_format: png
+  share_with_models: false
 
 storage:
   screenshot_retention_days: 7

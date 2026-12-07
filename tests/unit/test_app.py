@@ -25,7 +25,7 @@ def test_main_check_flag_exits_zero(capsys) -> None:
     assert "CHECK OK" in out
     for item in ("settings", "permissions", "models.json", "env", "db", "tools"):
         assert item in out
-    assert "[SKIP] overlay" in out  # not built until T1.8 (DECISIONS.md)
+    assert "[OK  ] overlay" in out  # T1.8 built it — real check, not a skip
     assert "telegram" in out and "[SKIP] telegram" not in out  # built at T1.6
 
 
@@ -34,12 +34,42 @@ def test_check_line_format() -> None:
     assert Check("db", "ok", "fine").line() == "[OK  ] db — fine"
 
 
-async def test_app_start_and_stop(tmp_path: Path) -> None:
+async def test_app_start_and_stop(tmp_path: Path, monkeypatch) -> None:
+    started: list[bool] = []
+    status: dict[str, str] = {}
+
+    class FakeOverlay:  # never spawn Qt in unit tests (03 §4 contract kept)
+        def __init__(self, cfg=None, *, visible=None, status_bar=False) -> None:
+            self.cfg = cfg
+            self.visible = visible
+            assert status_bar
+
+        def set_status(self, **values: str) -> None:
+            status.update(values)
+
+        async def start(self) -> bool:
+            started.append(True)
+            return True
+
+        async def stop(self) -> None:
+            started.append(False)
+
+    monkeypatch.setattr("fultos.core.app.OverlayClient", FakeOverlay)
     app = FultosApp(db_path=tmp_path / "app.db")
     assert await app.start() is True
     assert app.settings is not None
     assert app.db is not None and app.registry is not None and app.bus is not None
+    assert app.overlay is not None and started == [True]  # overlay wired (T1.9)
+    await app.bus.emit("channel.status", channel="telegram", state="connected")
+    await app.bus.emit("task.started", task_id="active", title="Open Notepad")
+    await app.bus.emit("task.finished", task_id="queued", status="cancelled")
+    assert status == {
+        "agent": "running", "task": "Open Notepad", "telegram": "connected", "mic": "off",
+    }
+    await app.bus.emit("task.finished", task_id="active", status="done")
+    assert status["agent"] == "ready" and status["task"] == ""
     await app.stop()
+    assert app.overlay is None and started[-1] is False  # overlay stopped too
     core_log = (ROOT / "logs" / "core.log").read_text(encoding="utf-8")
     assert "FultosAgent started" in core_log
     assert "FultosAgent stopped" in core_log

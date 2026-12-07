@@ -13,15 +13,19 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 from telegram import Chat, Message, Update, User
 
 from fultos.channels.telegram import handlers as h
 from fultos.channels.telegram.bot import TelegramChannel
+from fultos.channels.voice.tts import Speaker
 from fultos.core.event_bus import EventBus
 from fultos.core.task_manager import TaskManager
+from fultos.drivers.windows import speech
 from fultos.security import auth as sec_auth
 from fultos.storage.db import Database
 from fultos.tools.registry import ToolRegistry
+from fultos.tools.screen import screenshot
 from tests.fakes.fake_llm import ScriptedLLM, tool_call_reply
 
 OWNER_ID = 424242
@@ -192,3 +196,52 @@ async def test_status_command_round_trip(db: Database) -> None:
     assert channel.sent == ["Fultos: idle"]  # command answered, no task created
     row = await db.fetchone("SELECT COUNT(*) AS n FROM tasks")
     assert row is not None and row["n"] == 0
+
+
+async def test_screenshot_tool_saves_to_pc(db: Database, tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(screenshot.capture, "grab", lambda _region: Image.new("RGB", (24, 24)))
+    monkeypatch.setattr(screenshot.paths, "screenshot_dir", lambda _date: tmp_path)
+    llm = ScriptedLLM([
+        tool_call_reply("screen.screenshot", {}),
+        tool_call_reply("meta.done", {"summary": "Screenshot captured."}, "c2"),
+    ])
+    manager, channel = build_stack(db, llm)
+    await channel.start(polling=False)
+    manager.start()
+    try:
+        await channel._dispatch(make_update("capture the screen and tell me when done"), None)
+        assert "Screenshot captured." in await _wait_reply(channel)
+    finally:
+        await manager.stop()
+        await channel.stop()
+
+    assert not any(text.startswith("IMG:") for text in channel.sent)
+    photos = list(tmp_path.glob("*.png"))
+    assert len(photos) == 1
+    with Image.open(photos[0]) as photo:
+        assert photo.size == (24, 24)
+
+
+async def test_voice_toggle_controls_pc_playback(db: Database, monkeypatch) -> None:
+    spoken: list[str] = []
+    monkeypatch.setattr(speech, "available", lambda: True)
+    monkeypatch.setattr(speech, "speak", lambda text, interrupted: spoken.append(text))
+    bus = EventBus()
+    speaker = Speaker(db)
+    bus.subscribe("task.finished", speaker.on_task)
+    channel = FakeChannel(bus=bus, deps=h.Deps(db=db, voice=speaker.command))
+    await channel.start(polling=False)
+    try:
+        assert await speaker.status() == "on"
+        await channel._dispatch(make_update("/voice off"), None)
+        await bus.emit("task.finished", status="done", summary="Muted.")
+        await channel._dispatch(make_update("/voice on"), None)
+        await bus.emit("task.finished", status="done", channel="telegram",
+                       summary="Notepad is open. https://example.invalid/")
+        assert speaker._job is not None
+        await speaker._job
+    finally:
+        await speaker.stop()
+        await channel.stop()
+
+    assert spoken == ["Notepad is open."]

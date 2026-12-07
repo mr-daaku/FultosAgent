@@ -11,12 +11,41 @@ from __future__ import annotations
 import ctypes
 import time
 from ctypes import wintypes
+from typing import Any
 
 from fultos.core.logger import get_logger
 
 log = get_logger("winapi")
 
 user32 = ctypes.windll.user32
+
+WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+# x64 prototypes (live bug, DECISIONS): without argtypes/restype ctypes passes
+# HWND as a 32-bit int — handles get truncated, so EnumWindows callbacks see
+# garbage and `list_windows()` came back empty on a busy desktop.
+user32.EnumWindows.argtypes = [WNDENUMPROC, wintypes.LPARAM]
+user32.EnumWindows.restype = wintypes.BOOL
+user32.IsWindowVisible.argtypes = [wintypes.HWND]
+user32.IsWindowVisible.restype = wintypes.BOOL
+user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+user32.GetWindowTextW.restype = ctypes.c_int
+user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+user32.FindWindowW.restype = wintypes.HWND
+user32.GetForegroundWindow.argtypes = []
+user32.GetForegroundWindow.restype = wintypes.HWND
+user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+user32.SetForegroundWindow.restype = wintypes.BOOL
+user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+user32.ShowWindow.restype = wintypes.BOOL
+user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+user32.GetWindowRect.restype = wintypes.BOOL
+user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+user32.GetClientRect.restype = wintypes.BOOL
+user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int,
+                                ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                wintypes.UINT]
+user32.SetWindowPos.restype = wintypes.BOOL
 
 HWND_TOPMOST = -1
 HWND_NOTOPMOST = -2
@@ -52,6 +81,23 @@ def set_dpi_awareness() -> None:
             log.warning("could not set DPI awareness — clicks may land off-target (15 §2)")
 
 
+def _enum_windows(handler: Any) -> None:
+    """Walk top-level windows, calling `handler(hwnd)` per window.
+
+    The ctypes callback is guarded: an exception (bad hwnd, unexpected shape)
+    would otherwise be swallowed by ctypes and silently end the enumeration —
+    the observed "0 windows" live bug. A failure is logged, the walk continues.
+    """
+    def _wrapped(hwnd: int, _param: int) -> bool:
+        try:
+            return bool(handler(int(hwnd)))
+        except Exception:  # noqa: BLE001 — never let a callback kill EnumWindows
+            log.exception(f"EnumWindows callback failed for hwnd={hwnd}")
+            return True  # keep enumerating
+
+    user32.EnumWindows(WNDENUMPROC(_wrapped), 0)
+
+
 def find_window(title: str | None = None, class_name: str | None = None) -> int | None:
     """First top-level window matching title (substring) or class name."""
     if class_name:
@@ -61,17 +107,14 @@ def find_window(title: str | None = None, class_name: str | None = None) -> int 
         return None
     found: list[int] = []
 
-    def _enum(hwnd: int, _param: object) -> bool:
+    def _enum(hwnd: int) -> bool:
         if user32.IsWindowVisible(hwnd):
-            buf = ctypes.create_unicode_buffer(512)
-            user32.GetWindowTextW(hwnd, buf, 512)
-            if title.lower() in buf.value.lower():
-                found.append(int(hwnd))
+            if title.lower() in window_title(hwnd).lower():
+                found.append(hwnd)
                 return False
         return True
 
-    WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
-    user32.EnumWindows(WNDENUMPROC(_enum), 0)
+    _enum_windows(_enum)
     return found[0] if found else None
 
 
@@ -133,13 +176,12 @@ def list_windows() -> list[tuple[int, str]]:
     """All visible top-level windows: (hwnd, title) — for `windows.list_windows`."""
     found: list[tuple[int, str]] = []
 
-    def _enum(hwnd: int, _param: object) -> bool:
+    def _enum(hwnd: int) -> bool:
         if user32.IsWindowVisible(hwnd):
             title = window_title(hwnd)
             if title.strip():
-                found.append((int(hwnd), title))
+                found.append((hwnd, title))
         return True
 
-    WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
-    user32.EnumWindows(WNDENUMPROC(_enum), 0)
+    _enum_windows(_enum)
     return found

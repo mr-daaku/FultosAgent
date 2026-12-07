@@ -103,6 +103,38 @@ async def test_deny_list_paths_denied_read_and_write(db: Database) -> None:
     assert ok.allowed  # ordinary paths still work
 
 
+async def test_free_text_args_are_not_path_scanned(db: Database) -> None:
+    """Live bug: prose that MENTIONS a denied path is not a path (11 §4 step 3)."""
+    import os
+
+    ssh_id = os.path.expandvars(r"%USERPROFILE%\.ssh\id_rsa")
+    question = await gate.check(
+        "meta.ask_user",
+        {"question": r"Delete C:\Windows\System32\config\SAM now?"},
+        db=db, base_risk=Risk.LOW, mode="normal",
+    )
+    summary = await gate.check(
+        "meta.done", {"summary": f"Read {ssh_id} and .env — nothing changed"},
+        db=db, base_risk=Risk.SAFE, mode="normal",
+    )
+    assert question.allowed and "deny-list" not in question.reason
+    assert summary.allowed and "deny-list" not in summary.reason
+
+
+async def test_deny_list_still_applies_to_path_bearing_params(db: Database) -> None:
+    """`cwd` / `*_path` params are real paths → deny-list keeps biting (11 §4)."""
+    cwd = await gate.check(
+        "shell.run_command", {"command": "dir", "cwd": r"C:\Windows\System32"},
+        db=db, base_risk=Risk.SAFE, mode="normal",
+    )
+    suffix = await gate.check(
+        "cursor.set_svg", {"svg_path": r"C:\Windows\System32\cursor.svg"},
+        db=db, base_risk=Risk.SAFE, mode="normal",
+    )
+    assert not cwd.allowed and "deny-list" in cwd.reason
+    assert not suffix.allowed and "deny-list" in suffix.reason
+
+
 async def test_args_can_raise_base_risk(db: Database) -> None:
     recycle = await gate.check(
         "files.delete_file", {"path": r"C:\proj\a.txt"}, db=db,

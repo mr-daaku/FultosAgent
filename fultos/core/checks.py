@@ -7,21 +7,22 @@ stay under the ~200-line cap (09 rule 4). `core/app.py` re-exports `Check` and
 
 from __future__ import annotations
 
-import json
 import os
+from pathlib import Path
 
 import yaml
 from dotenv import dotenv_values
 
-from fultos.core.config import ConfigError, load_settings
+from fultos.core.config import ConfigError, load_models, load_settings
 from fultos.core.logger import get_logger
+from fultos.cursor.overlay_client import ROOT as CURSOR_ROOT
 from fultos.storage.db import Database
 from fultos.tools.registry import ToolRegistry
 from fultos.utils import paths
 
 log = get_logger("core")
 
-_ENV_KEYS = ("TELEGRAM_BOT_TOKEN", "OWNER_TELEGRAM_ID", "NVIDIA_API_KEY_FAST")
+_ENV_KEYS = ("TELEGRAM_BOT_TOKEN", "OWNER_TELEGRAM_ID")
 _STATUS = {"ok": "OK", "warn": "WARN", "fail": "FAIL", "skip": "SKIP"}
 
 
@@ -65,9 +66,8 @@ def _check_permissions() -> Check:
 
 def _check_models() -> Check:
     try:
-        data = json.loads(paths.MODELS_FILE.read_text(encoding="utf-8"))
-        models = data.get("models", [])
-        placeholders = [m.get("name", "?") for m in models if "<" in str(m.get("model_id", ""))]
+        models = load_models()
+        placeholders = [model.name for model in models if model.is_placeholder]
         if placeholders:
             return Check("models.json", "warn",
                          f"placeholder model ids: {', '.join(placeholders)} (owner fills)")
@@ -119,6 +119,26 @@ def _check_telegram() -> Check:
     return Check("telegram", "ok", "enabled — commands /start /status /stop /screenshot")
 
 
+def _check_overlay() -> Check:
+    """T1.8 overlay: modules import + owner's cursor asset present (02 §2)."""
+    try:
+        from fultos.cursor import overlay_client, overlay_process  # noqa: F401
+        settings = load_settings()
+    except Exception as exc:  # noqa: BLE001
+        return Check("overlay", "fail", f"{type(exc).__name__}: {exc}")
+    if not settings.cursor.enabled:
+        return Check("overlay", "skip", "disabled in settings.yaml")
+    svg = Path(settings.cursor.svg_path)
+    if not svg.is_absolute():
+        svg = CURSOR_ROOT / svg
+    if not svg.is_file():
+        return Check("overlay", "warn",
+                     f"cursor.svg missing at {svg} — built-in arrow fallback")
+    return Check("overlay", "ok",
+                 f"client+process import, svg present "
+                 f"(size={settings.cursor.size_px}px, speed={settings.cursor.speed})")
+
+
 async def run_check() -> int:
     """Print one line per check; exit code 0 = no FAIL (08 §7)."""
     checks = [
@@ -128,7 +148,7 @@ async def run_check() -> int:
         _check_env(),
         await _check_db(),
         _check_tools(),
-        Check("overlay", "skip", "not built yet (T1.8)"),
+        _check_overlay(),
         _check_telegram(),
     ]
     for check in checks:

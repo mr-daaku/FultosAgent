@@ -1,6 +1,6 @@
 # FultosAgent
 
-A personal Jarvis-style AI agent that runs silently in the background of the owner's Windows PC. Control it via **Telegram text now, voice later**. It sees the screen, moves its **own on-screen cursor** (`assets/cursor.svg`), clicks, types, runs commands, manages files/apps, remembers things, and reports back.
+A personal Jarvis-style AI agent that runs in the background of the owner's Windows PC. Control it with Telegram text. It uses a visible cursor (`assets/cursor.svg`) for clicks, saves screenshots on the PC, and can speak task results through the PC's speakers.
 
 - Stack: **Python 3.11+ · FastAPI · asyncio · SQLite · PySide6 overlay · python-telegram-bot · OpenAI-compatible LLM APIs (NVIDIA NIM default)**
 - Architecture rule: **one feature = one file**, grouped by category folders (`fultos/tools/mouse/click.py` …).
@@ -56,6 +56,13 @@ python main.py --check
 python main.py
 ```
 Put your cursor image at `assets/cursor.svg`.
+
+Use **+** in the desktop status pill to open model settings. On **Providers**, choose a preset
+or Custom and save the API base URL and key. On **Models**, add the model ID and role. On
+**Default models**, choose Fast, Reasoning, Coding, and Vision separately. The next task uses
+the saved settings. New API keys are stored in Windows Credential Manager.
+
+Website links and searches open in Microsoft Edge. Music requests use YouTube in Edge.
 
 ## Folder map (short)
 `fultos/tools/<category>/<feature>.py` — capabilities • `fultos/brain/` — agent loop & prompts • `fultos/security/` — gate, risk, audit • `fultos/drivers/` — OS access • `fultos/cursor/` — overlay • `fultos/channels/` — Telegram/voice • `fultos/api/` — FastAPI • `fultos/storage/` — SQLite • `tests/` • `docs/`

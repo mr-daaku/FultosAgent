@@ -23,19 +23,14 @@ from openai import (
     RateLimitError,
 )
 
-from fultos.core.config import ModelEntry, require_env
+from fultos.core.config import ModelEntry, require_model_key
 from fultos.core.logger import get_logger
+from fultos.integrations.tool_calls import ToolCall
+from fultos.integrations.tool_calls import finish_reply as _finish
 
 log = get_logger("brain")
 RETRIES = 2  # 13 §1: initial attempt + 2 retries, jittered backoff
 RETRYABLE = (RateLimitError, APITimeoutError, APIConnectionError)
-
-
-@dataclass
-class ToolCall:
-    id: str
-    name: str
-    arguments: dict[str, Any]
 
 
 @dataclass
@@ -56,22 +51,32 @@ class ChatReply:
 
 
 class CompatClient:
-    """Chat client for one models.json entry; key from `entry.api_key_env` (SDK retries off)."""
+    """Chat client for one model profile. The SDK's own retries stay off."""
 
     def __init__(self, entry: ModelEntry) -> None:
         self.entry = entry
         self._client = AsyncOpenAI(
             base_url=entry.base_url, timeout=entry.timeout_s, max_retries=0,
-            api_key=require_env(entry.api_key_env))  # ConfigError names missing key
+            api_key=require_model_key(entry))
+
+    async def close(self) -> None:
+        await self._client.close()
 
     async def chat(self, messages: list[dict[str, Any]],
                    tools: list[dict[str, Any]] | None = None, *,
                    on_delta: Callable[[str], None] | None = None) -> ChatReply:
         """One completion with retry/backoff; `on_delta` switches to streaming."""
+        modern_openai = (
+            self.entry.base_url.rstrip("/") == "https://api.openai.com/v1"
+            and self.entry.model_id.startswith(("gpt-5", "o1", "o3", "o4"))
+        )
+        generation = (
+            {"max_completion_tokens": self.entry.max_tokens} if modern_openai
+            else {"temperature": self.entry.temperature, "max_tokens": self.entry.max_tokens}
+        )
         payload: dict[str, Any] = {"model": self.entry.model_id,
                                    "messages": [dict(m) for m in messages],
-                                   "temperature": self.entry.temperature,
-                                   "max_tokens": self.entry.max_tokens,
+                                   **generation,
                                    **self.entry.extra_body}
         payload["messages"] = _encode_messages(payload["messages"])
         tools = _encode_tools(tools)
@@ -83,7 +88,7 @@ class CompatClient:
         last_error: Exception | None = None
         for attempt in range(RETRIES + 1):
             try:
-                return await self._call(payload, on_delta)
+                return await self._call(payload, on_delta, tools)
             except RETRYABLE as exc:
                 last_error = exc
             except APIStatusError as exc:
@@ -98,12 +103,13 @@ class CompatClient:
         raise last_error  # type: ignore[misc]  # always set when the loop ends
 
     async def _call(self, payload: dict[str, Any],
-                    on_delta: Callable[[str], None] | None) -> ChatReply:
+                    on_delta: Callable[[str], None] | None,
+                    tools: list[dict[str, Any]] | None) -> ChatReply:
         started = time.perf_counter()
         if on_delta is None:
             response = await self._client.chat.completions.create(**payload)
             choice = response.choices[0]
-            text, calls = _finish(choice.message.content, choice.message.tool_calls)
+            text, calls = _finish(choice.message.content, choice.message.tool_calls, tools)
             u = getattr(response, "usage", None)
             return ChatReply(text=text, tool_calls=calls,
                              usage=Usage(getattr(u, "prompt_tokens", 0) or 0,
@@ -129,7 +135,7 @@ class CompatClient:
             if delta and delta.tool_calls:
                 raw_calls.extend(delta.tool_calls)
             finish = finish or (choice.finish_reason or "")
-        text, calls = _finish("".join(text_parts), raw_calls)
+        text, calls = _finish("".join(text_parts), raw_calls, tools)
         return ChatReply(text=text, tool_calls=calls, usage=usage, finish_reason=finish,
                          model=model, latency_ms=(time.perf_counter() - started) * 1000)
 
@@ -145,8 +151,8 @@ def _backoff(attempt: int) -> float:
 def _wire(name: str) -> str:
     """NIM & most providers reject '.' in function names: category.feature -> category__feature."""
     return name.replace(".", "__")
-def _unwire(name: str) -> str:
-    return name.replace("__", ".")
+
+
 def _encode_tools(tools: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
     if not tools:
         return tools
@@ -157,6 +163,8 @@ def _encode_tools(tools: list[dict[str, Any]] | None) -> list[dict[str, Any]] | 
             fn["name"] = _wire(fn["name"])
         out.append({**t, "function": fn})
     return out
+
+
 def _encode_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     out = []
     for m in messages:
@@ -174,50 +182,6 @@ def _encode_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
             m["tool_calls"] = calls
         out.append(m)
     return out
-def _finish(content: Any, raw_calls: Any) -> tuple[str, list[ToolCall]]:
-    """Text + tool calls from one message; a bare-JSON ReAct reply is unwrapped."""
-    calls, text = _collect_calls(raw_calls), content or ""
-    if not calls and text.lstrip().startswith("{"):
-        parsed = _try_react_json(text)
-        if parsed is not None:
-            text, calls = parsed
-    return text, [ToolCall(c.id, _unwire(c.name), c.arguments) for c in calls]
-
-
-def _collect_calls(raw: Any) -> list[ToolCall]:
-    """Merge tool-call fragments (streaming index-based or a single message's)."""
-    by_index: dict[int, dict[str, str]] = {}
-    for i, item in enumerate(raw or []):
-        slot = by_index.setdefault(getattr(item, "index", i), {"id": "", "name": "", "args": ""})
-        if getattr(item, "id", None):
-            slot["id"] = item.id
-        fn = getattr(item, "function", None)
-        if fn is not None:
-            slot["name"] = fn.name or slot["name"]
-            slot["args"] += fn.arguments or ""
-    calls = []
-    for slot in by_index.values():
-        try:
-            args = json.loads(slot["args"] or "{}")
-        except json.JSONDecodeError:
-            args = {"_raw": slot["args"]}  # keep the raw text, never lose data
-        calls.append(ToolCall(id=slot["id"], name=slot["name"], arguments=args))
-    return calls
-
-
-def _try_react_json(text: str) -> tuple[str, list[ToolCall]] | None:
-    body = text[text.find("{") : text.rfind("}") + 1]
-    try:
-        data = json.loads(body)
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(data, dict):
-        return None
-    if isinstance(data.get("tool_calls"), list):
-        calls = [ToolCall(f"react-{i}", c.get("name", ""), c.get("arguments", {}))
-                 for i, c in enumerate(data["tool_calls"]) if isinstance(c, dict)]
-        return str(data.get("text", "")), calls
-    return (str(data["text"]), []) if "text" in data else None
 
 
 def _react_messages(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> list:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from fultos.drivers.windows import win_api
 
 
@@ -19,11 +21,38 @@ def test_find_window_by_class_shell_tray() -> None:
         assert win_api.rect(hwnd) is not None
 
 
+def test_x64_prototypes_declared_for_window_apis() -> None:
+    """Live bug: no argtypes/restype → HWND truncated to 32 bits → 0 windows."""
+    assert win_api.user32.EnumWindows.argtypes
+    assert win_api.user32.EnumWindows.restype is not None
+    assert win_api.user32.IsWindowVisible.argtypes
+    assert win_api.user32.GetWindowTextW.argtypes
+    assert win_api.user32.GetWindowTextW.restype is not None
+
+
+def test_callback_exception_does_not_abort_enumeration() -> None:
+    """A raising callback must be logged + skipped, never end the walk early."""
+    visible = len(win_api.list_windows())
+    calls: list[int] = []
+
+    def boom(hwnd: int) -> bool:
+        calls.append(hwnd)
+        raise ValueError(f"bad hwnd {hwnd}")
+
+    win_api._enum_windows(boom)  # must not raise out of ctypes
+    assert len(calls) >= visible  # kept walking past every visible window
+    log = (Path(__file__).resolve().parents[4] / "logs" / "winapi.log")
+    if log.is_file():
+        assert "EnumWindows callback failed" in log.read_text(encoding="utf-8")
+
+
 def test_list_windows_returns_titled_entries() -> None:
     windows = win_api.list_windows()
     assert isinstance(windows, list)
+    assert windows, "interactive session must expose at least the desktop window"
     for hwnd, title in windows:
-        assert isinstance(hwnd, int) and title.strip()
+        assert isinstance(hwnd, int) and hwnd > 0 and title.strip()
+        assert win_api.is_visible(hwnd)  # every entry really is visible
 
 
 def test_find_window_no_match_returns_none() -> None:

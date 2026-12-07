@@ -84,6 +84,9 @@ class ModelRouter:
                 log.warning(f"fallback '{name}' for '{entry.name}' not in models.json")
             elif alt is not entry and alt not in chain:
                 chain.append(alt)
+        for alt in self._by_role.get(entry.task, []):
+            if alt is not entry and alt not in chain and (entry.provider or alt.provider):
+                chain.append(alt)
         return chain
 
     # --- helpers ------------------------------------------------------------

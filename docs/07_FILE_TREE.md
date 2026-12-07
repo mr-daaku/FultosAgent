@@ -6,6 +6,7 @@ Rule: **one feature = one file**, grouped by category folder. A bug in a feature
 FultosAgent/
 ├── README.md
 ├── main.py                         # entrypoint: starts core, channels, api, tray
+├── run_fultos.bat                  # launches the installed agent from any folder on this PC
 ├── pyproject.toml
 ├── requirements.txt
 ├── .env.example                    # all keys, empty values
@@ -27,13 +28,15 @@ FultosAgent/
 │   ├── uninstall_autostart.py
 │   ├── build_exe.py                # PyInstaller
 │   ├── backup_db.py
-│   └── dev_tool.py                 # run one tool from CLI
+│   ├── dev_tool.py                 # run one tool from CLI
+│   └── setup_models.py             # auto-fill models.json from the live NIM catalog
 ├── fultos/
 │   ├── __init__.py                 # __version__, API_VERSION
 │   ├── core/
 │   │   ├── app.py                  # wires everything, start/stop
 │   │   ├── checks.py               # --check items (split from app.py at T1.6)
 │   │   ├── config.py               # loads yaml + .env (pydantic-settings)
+│   │   ├── providers.py            # provider profiles and Windows credentials
 │   │   ├── logger.py               # per-category loguru sinks
 │   │   ├── event_bus.py
 │   │   ├── task_manager.py         # create/queue/cancel/pause tasks
@@ -74,11 +77,14 @@ FultosAgent/
 │   ├── drivers/
 │   │   ├── input/      base.py uia_driver.py postmsg_driver.py sendinput_driver.py selector.py user_activity.py
 │   │   ├── screen/     capture.py monitors.py diff.py ocr_engine.py
-│   │   ├── windows/    win_api.py processes.py
+│   │   ├── windows/    win_api.py win_state.py uia_walk.py processes.py speech.py start_menu.py edge.py
 │   │   └── shell/      powershell.py cmd.py
 │   ├── cursor/
 │   │   ├── overlay_client.py       # spawns/controls the overlay child process
 │   │   ├── overlay_process.py      # PySide6 transparent click-through window
+│   │   ├── status_pill.py          # desktop status and provider settings button
+│   │   ├── provider_dialog.py      # edit profiles and select models by role
+│   │   ├── painter.py              # SVG load + state painting (02 §2)
 │   │   ├── animator.py             # easing, bezier, ripple
 │   │   └── cursor_state.py
 │   ├── channels/
@@ -91,7 +97,7 @@ FultosAgent/
 │   │                   schedules.py watchers.py screen.py logs.py config.py ws.py
 │   ├── scheduler/      scheduler.py watcher_runner.py
 │   ├── mcp/            client.py server.py bridge.py
-│   ├── integrations/   nvidia_nim.py openai_compat.py edge_tts_provider.py
+│   ├── integrations/   nvidia_nim.py openai_compat.py tool_calls.py edge_tts_provider.py
 │   │                   whisper_local.py telegram_files.py
 │   ├── storage/
 │   │   ├── db.py  migrations/001_init.sql
@@ -101,8 +107,8 @@ FultosAgent/
 │   ├── tray/           tray.py
 │   └── utils/          paths.py time.py text.py retry.py image.py winutil.py
 └── tests/
-    ├── conftest.py     fakes/ (fake_llm.py fake_driver.py fake_overlay.py)
-    ├── unit/           tools/<category>/test_<feature>.py, security/, brain/, storage/, channels/
+    ├── conftest.py     fakes/ (fake_llm.py fake_driver.py fake_overlay.py fake_cursor.py)
+    ├── unit/           tools/<category>/test_<feature>.py, security/, brain/, storage/, channels/, drivers/, cursor/
     ├── integration/    test_notepad_flow.py test_telegram_flow.py test_api.py
     ├── agent/           test_scenarios.py + scenarios/*.yaml (14 §4 task scripts)
     └── security/       test_blocklist.py test_injection.py test_auth.py

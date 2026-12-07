@@ -1,7 +1,12 @@
-"""Providers (NIM) reject '.' in function names: wire = category__feature, internal = category.feature."""
+"""Providers (NIM) reject '.' in function names: wire = category__feature,
+internal = category.feature."""
 from __future__ import annotations
+
 from types import SimpleNamespace
+
 from fultos.integrations import openai_compat as oc
+
+
 def test_tools_and_history_are_encoded_for_the_wire() -> None:
     tools = [{"type": "function", "function": {"name": "files.list_dir", "parameters": {}}}]
     messages = [

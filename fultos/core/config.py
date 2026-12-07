@@ -8,8 +8,8 @@ via `require_env()` / `fultos.security.secrets` (T1.2) and never logged or store
 
 from __future__ import annotations
 
-import json
 import os
+from json import JSONDecodeError
 from pathlib import Path
 from typing import Any, ClassVar, Literal
 
@@ -23,6 +23,7 @@ from pydantic_settings import (
     YamlConfigSettingsSource,
 )
 
+from fultos.core import providers
 from fultos.utils import paths
 
 
@@ -31,7 +32,6 @@ class ConfigError(RuntimeError):
 
 
 # --- settings.yaml sections (config/settings.yaml) ---------------------------
-
 
 class AgentCfg(BaseModel):
     max_steps: int = 40
@@ -44,9 +44,10 @@ class AgentCfg(BaseModel):
 class CursorCfg(BaseModel):
     enabled: bool = True
     svg_path: str = "assets/cursor.svg"
-    size_px: int = 28
-    hotspot: tuple[int, int] = (0, 0)
-    speed: Literal["fast", "normal", "human"] = "fast"
+    size_px: int = 48
+    hotspot: tuple[int, int] = (24, 14)
+    keep_visible: bool = True
+    speed: Literal["fast", "normal", "human"] = "normal"
     show_label: bool = True
 
 
@@ -57,6 +58,7 @@ class InputCfg(BaseModel):
 
 
 class ScreenCfg(BaseModel):
+    share_with_models: bool = False
     max_image_edge: int = 1280
     capture_format: Literal["png", "jpg"] = "png"
 
@@ -162,6 +164,8 @@ class ModelEntry(BaseModel):
     task: Literal["fast", "reasoning", "coding", "vision", "embedding", "asr", "tts"]
     base_url: str
     api_key_env: str
+    provider: str | None = None
+    credential_ref: str = ""
     supports_tools: bool = True
     supports_vision: bool = False
     max_tokens: int = 2048
@@ -175,23 +179,38 @@ class ModelEntry(BaseModel):
         return "<" in self.model_id or not self.model_id.strip()
 
 
+def parse_models(document: dict[str, Any]) -> list[ModelEntry]:
+    entries, routes = providers.resolve_entries(document)
+    models = [ModelEntry.model_validate(entry) for entry in entries]
+    if len({entry.name for entry in models}) != len(models):
+        raise ValueError("Give each model entry a unique name.")
+    return sorted(models, key=lambda entry: entry.name != routes.get(entry.task))
+
+
 def load_models(path: Path | None = None) -> list[ModelEntry]:
-    """Load + validate models.json. Raises ConfigError with a fix-it message."""
+    """Load model routes, including older entries that specify their endpoint directly."""
     p = path or paths.MODELS_FILE
-    if not p.is_file():
-        raise ConfigError(f"models file not found: {p} (restore models.json)")
     try:
-        raw = json.loads(p.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise ConfigError(f"{p} is not valid JSON: {exc}") from exc
-    entries = raw.get("models") if isinstance(raw, dict) else None
-    if not isinstance(entries, list) or not entries:
-        raise ConfigError(f"{p}: top level must be {{\"models\": [ ... ]}} with >= 1 entry")
-    try:
-        return [ModelEntry.model_validate(item) for item in entries]
-    except ValidationError as exc:
-        problems = "; ".join(f"{e['loc'][0]}.{e['loc'][-1]}: {e['msg']}" for e in exc.errors())
-        raise ConfigError(f"invalid entry in {p} — {problems}") from exc
+        return parse_models(providers.read_document(p))
+    except FileNotFoundError as exc:
+        raise ConfigError(f"models file not found: {p} (restore models.json)") from exc
+    except JSONDecodeError as exc:
+        raise ConfigError(f"{p.name} is not valid JSON: {exc}") from exc
+    except (OSError, ValueError) as exc:
+        raise ConfigError(f"Cannot load {p.name}: {exc}") from exc
+
+
+def require_model_key(entry: ModelEntry) -> str:
+    if entry.provider and entry.credential_ref:
+        from fultos.security.secrets import remember_secret
+
+        key = providers.get_key(entry.provider, entry.base_url, entry.credential_ref)
+        if key:
+            remember_secret(key)
+            return key
+    if entry.api_key_env:
+        return require_env(entry.api_key_env)
+    raise ConfigError(f"Set an API key for '{entry.provider or entry.name}' in model settings.")
 
 
 def models_by_role(models: list[ModelEntry]) -> dict[str, list[ModelEntry]]:

@@ -10,20 +10,22 @@ Covers everything the owner SEES or FEELS: the agent cursor, tray, Telegram conv
 
 ## 2. The agent cursor (overlay)
 - Source image: `assets/cursor.svg` (owner supplies; replace file, no code change). Fallback: built-in arrow if file missing/invalid.
-- Implementation: separate process `fultos/cursor/overlay_process.py` using PySide6 — frameless, transparent, always-on-top, **click-through** window (`WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`), covers the full virtual desktop (all monitors).
-- Hotspot: `config/settings.yaml → cursor.hotspot: [0, 0]` (the SVG's tip pixel). Size: `cursor.size_px` (default 28).
+- PySide6 renders the cursor in a small click-through window that follows its position across the desktop.
+- The default 48 px SVG is aligned to its tip at `[24, 14]`. Telegram `/cursor on` and `/cursor off` control visibility.
 - States (rendered by `cursor/animator.py`):
   | State | Visual |
   |---|---|
-  | `hidden` | not shown (agent idle) |
-  | `idle` | cursor parked at last position, 50% opacity, fades out after 5 s |
-  | `moving` | eased glide to target (150–400 ms depending on distance, ease-in-out) |
+  | `hidden` | cursor visibility is off |
+  | `idle` | cursor parked at the last position while enabled |
+  | `moving` | eased glide to target, 260–660 ms at normal speed depending on distance |
   | `clicking` | scale-down 0.85 + expanding ring ripple at hotspot |
   | `typing` | tiny blinking caret badge next to cursor |
   | `thinking` | subtle pulsing glow |
   | `error` | red flash |
 - Label bubble (optional): small pill next to cursor showing current action ("clicking Save"). Toggle: `cursor.show_label`.
-- Move speed configurable: `cursor.speed: fast | normal | human`. `fast` = near-instant (default for speed), `human` = curved Bezier path.
+- `cursor.speed` accepts `fast`, `normal`, and `human`. All speeds glide. Human uses a curved path.
+- A separate glass pill at the top shows the current task, agent state, Telegram connection,
+  and mic input state. **+** opens provider and model settings.
 - IMPORTANT TRUTH: Windows has ONE system cursor. The "second cursor" is a **visual overlay**; the real action is performed by an input driver (UIA invoke / PostMessage / SendInput). See `03_ARCHITECTURE.md §6`. The overlay always shows where the agent *intends* to act.
 
 ## 3. Tray icon
@@ -35,7 +37,7 @@ Covers everything the owner SEES or FEELS: the agent cursor, tray, Telegram conv
 - Task flow:
   1. Owner sends text → bot reacts with 👀 (message reaction) or replies "On it".
   2. Progress (mode `key_steps`): one edited message updated in place ("▶ Opening Chrome… ✔ Searching… ✔").
-  3. Finish: "✅ Done — <one-line summary>" (+ screenshot if relevant).
+  3. Finish: a short status in Telegram and a spoken result on the PC when voice is enabled. Screenshots are saved in `data/screenshots/`.
   4. Failure: "❌ Couldn't finish: <reason>. Want me to retry / try differently?" with inline buttons.
 - **Confirmation card** for HIGH/CRITICAL actions:
   ```
@@ -52,7 +54,7 @@ Covers everything the owner SEES or FEELS: the agent cursor, tray, Telegram conv
 
 ## 5. Voice design (Phase 3 — build interfaces now, implementation later)
 - Input modes: (a) Telegram voice note → STT → same pipeline as text; (b) live mic with wake word "Hey Fultos" (configurable).
-- Output: short spoken reply via TTS (only for voice-originated tasks, or when `/voice on`); long answers are sent as Telegram text instead.
+- Output: short task results are spoken on the PC with Windows speech. Toggle this from Telegram with `/voice on` and `/voice off`.
 - Barge-in: wake word or hotkey interrupts speech.
 - Earcons (tiny sounds in `assets/sounds/`): listening, done, error.
 

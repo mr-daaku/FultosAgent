@@ -72,9 +72,10 @@ def test_fallback_chain_resolves_names_and_skips_unknown() -> None:
 
 
 def test_default_router_loads_shipped_models_json() -> None:
-    r = ModelRouter()  # reads models.json from the repo root
-    assert {m.name for m in r.models} == {"fast-main", "reasoning-main", "vision-main"}
-    assert all(m.is_placeholder for m in r.models)  # owner still has to fill ids
+    r = ModelRouter()  # reads models.json from the repo root (owner-filled, 13 §1)
+    assert r.models, "router must load at least one model"
+    assert {"fast", "reasoning"} <= {m.task for m in r.models}
+    assert not any(m.is_placeholder for m in r.models)
 
 
 def test_router_logs_ready_line_to_brain_log() -> None:

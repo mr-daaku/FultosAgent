@@ -112,6 +112,44 @@ async def test_react_json_fallback_when_no_tool_support(fake: FakeNIM) -> None:
     assert reply.tool_calls[0].arguments == {"x": 1, "y": 2}
 
 
+async def test_tagged_tool_reply_from_vision_model(fake: FakeNIM) -> None:
+    content = (
+        "<tool_call>\n<function=windows__list_windows>\n"
+        "<parameter=limit>\n50\n</parameter>\n</function>\n</tool_call>"
+    )
+    tools = [{"type": "function", "function": {
+        "name": "windows.list_windows",
+        "parameters": {"properties": {"limit": {"type": "integer"}}},
+    }}]
+    fake.responses.append({"status": 200, "body": completion_body(content=content)})
+    client = oc.CompatClient(entry_for(fake, supports_tools=False))
+
+    reply = await client.chat(MESSAGES, tools)
+
+    assert reply.text == ""
+    assert len(reply.tool_calls) == 1
+    assert reply.tool_calls[0].name == "windows.list_windows"
+    assert reply.tool_calls[0].arguments == {"limit": 50}
+
+
+async def test_printed_meta_done_is_removed_from_reply(fake: FakeNIM) -> None:
+    fake.responses.append({"status": 200, "body": completion_body(
+        content='Screenshot captured.\nmeta.done(summary: "Screenshot taken successfully.")',
+    )})
+    reply = await oc.CompatClient(entry_for(fake)).chat(MESSAGES, TOOLS)
+
+    assert reply.text == "Screenshot captured."
+    assert reply.tool_calls == []
+
+
+async def test_tagged_tool_must_be_advertised(fake: FakeNIM) -> None:
+    fake.responses.append({"status": 200, "body": completion_body(
+        content="<tool_call><function=windows__list_windows></function></tool_call>",
+    )})
+    with pytest.raises(ValueError, match="invalid tool call"):
+        await oc.CompatClient(entry_for(fake)).chat(MESSAGES, TOOLS)
+
+
 async def test_streaming_forwards_deltas_and_reassembles(fake: FakeNIM) -> None:
     fake.responses.append({"status": 200, "sse": sse_chunks("Hello world")})
     deltas: list[str] = []

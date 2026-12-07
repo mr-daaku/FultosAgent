@@ -47,3 +47,54 @@ confirmation round-trip that belongs to T1.10.
 agent loop, gate and registry with only the LLM and the Telegram transport faked.
 Added to `docs/07_FILE_TREE.md`; it runs in the suite via the explicit
 `tests/integration` argument (the DoD command still covers unit/security/agent).
+2026-12-06 — live bugfix (owner's `python main.py --debug`): gate deny-list path
+scanning now applies only to PATH-BEARING args (`gate.PATH_PARAMS`: path, file,
+cwd, command, script, … plus any `*_path`/`*_dir` key). Before, every string arg
+was scanned, so `meta.ask_user` with a question that merely *mentioned*
+`C:\Windows\System32` was denied ("path on deny-list") — prose is not a path.
+Deny-list enforcement for real path params and shell commands is unchanged
+(tests in tests/security cover both sides).
+2026-12-06 — live bugfix: `drivers/windows/win_api.py` now declares x64
+argtypes/restype for its user32 calls and wraps EnumWindows callbacks in a
+logged try/except (`_enum_windows`). Without prototypes ctypes passed HWND as a
+32-bit int, handles were truncated and `list_windows()` returned 0 windows on a
+busy desktop; a raising callback was silently swallowed by ctypes and ended the
+enumeration. Live check: `list_windows()` returns the real titled windows again.
+2026-12-06 — owner filled `models.json` (8 real model ids, via their new
+`scripts/setup_models.py`) → the two tests that asserted the shipped placeholder
+content are now content-agnostic (roles present, no placeholders, `provider/model`
+form). Their `setup_models.py` was lint-fixed (line lengths only) and added to
+`docs/07_FILE_TREE.md`; their `bot._out_edit` MarkdownV2-escaping fix was kept.
+2026-12-06 — T1.8 overlay: painting/SVG-loading split into `cursor/painter.py`
+(09 T1.8 names four files; the fifth keeps both files under the 200-line cap
+and is listed in 07_FILE_TREE). Design choices: the CLIENT computes glide `ms`
+from `cursor.speed` + distance (the process just animates what it is told); a
+`click` command jumps the cursor instantly + ripples (tools send `move` first
+when they want a visible glide — that is how 05 §4 pairs the two commands);
+crash policy = restart a child that died AFTER `ready` up to 3× (1 s apart),
+then disable the overlay permanently and keep the agent running (03 §4), while
+a child that never reports `ready` fails once with no restart loop (avoids
+respawn storms). `dev_tool cursor <op> …` gained an optional `ms` third arg
+(`cursor move 500 500 800`) so a slow glide can be watched — the default
+`speed: fast` is 40 ms (near-instant) per 02 §2. Note: an apparent duplicate
+`input:` block in `config/settings.yaml` was a grep-context display artifact —
+file left untouched.
+2026-12-06 — T1.9 tools: (1) "each moves the overlay first" is implemented as
+`tools/base.show_intent(ctx, x, y)` — it no-ops when `ctx.cursor` is None and
+swallows overlay errors, so a dead overlay can never fail the actual action
+(03 §4 degrade). (2) Risk choices per 11 §3: focus/minimize/maximize LOW,
+close_window MEDIUM (WM_CLOSE may prompt to save — the agent answers the
+dialog, it never kills), open_app/ui_click MEDIUM, close_app HIGH (confirm →
+works fully once T1.10 replaces the stub), ui_tree SAFE. (3) `open_app` uses
+`os.startfile` (ShellExecute: bare names, paths, docs, URLs — no shell string
+to inject) and its arg is named `app_path` so the gate's path deny-list suffix
+rule scans it automatically; `args` only attach when app_path is a real file.
+(4) `close_app` reports pids that decline WM_CLOSE as `survivors` instead of
+escalating to a kill — `windows.kill_process` stays a separate explicit tool.
+(5) `ui_tree`/`ui_click` share `drivers/windows/uia_walk.py` (09 lists them as
+tools; the walker is a driver so both tools stay ≤200 lines and the BFS limit
+(depth 3/100 rows default) keeps trees LLM-sized). (6) `selector.perform`
+gained positional `args=` because `hotkey(*keys)` cannot be kwargs.
+(7) Overlay lifecycle: FultosApp now starts/stops OverlayClient when
+`cursor.enabled` (03 §4) and passes it to TaskManager → ToolContext.cursor;
+`--check overlay` is a real check now (imports + owner svg) instead of SKIP.

@@ -33,6 +33,19 @@ MODE_THRESHOLD: dict[str, Risk] = {
 #: absolute / env-var / UNC paths hiding inside any string arg (e.g. a command).
 _PATH_CANDIDATE = re.compile(r"[A-Za-z]:\\[^\s\"']+|%[A-Za-z_]\w*%[^\s\"']*|\\\\[^\s\"']+")
 
+#: Args that carry a REAL path or command (files.*, shell cwd, …). Deny-list
+#: scanning applies only to these — free text (question/summary/title) may
+#: legitimately *mention* a path without being one (live bug, DECISIONS).
+PATH_PARAMS = frozenset({
+    "path", "file", "dir", "directory", "folder", "cwd", "workdir",
+    "src", "dst", "source", "destination", "command", "cmd", "script", "powershell",
+})
+
+
+def _is_path_param(key: str) -> bool:
+    """True for path-bearing arg names (`path`, `cwd`, `svg_path`, …)."""
+    return key in PATH_PARAMS or key.endswith(("_path", "_dir", "_folder"))
+
 
 @dataclass
 class Decision:
@@ -110,10 +123,10 @@ def _base_risk(registry: Any, tool_name: str) -> Risk:
 
 
 def _denied_path(args: dict[str, Any], perms: Permissions) -> str | None:
-    """First deny-listed path found in any string arg (paths, commands, …)."""
-    for value in args.values():
-        if not isinstance(value, str):
-            continue
+    """Deny-listed path inside any PATH-BEARING string arg (never free text)."""
+    for key, value in args.items():
+        if not isinstance(value, str) or not _is_path_param(key):
+            continue  # question/summary/title are prose, not paths (11 §4)
         candidates = [value, *_PATH_CANDIDATE.findall(value)]
         for candidate in candidates:
             matched = permissions.path_denied(candidate, perms)

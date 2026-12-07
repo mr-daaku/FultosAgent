@@ -29,7 +29,7 @@ TELEGRAM_BOT_TOKEN=
 OWNER_TELEGRAM_ID=
 
 # Local API
-FULTOS_API_TOKEN=            # auto-generated on first run if empty
+FULTOS_API_TOKEN=            <generate-a-unique-local-token>
 FULTOS_API_PORT=8765
 
 # Model provider keys (names referenced by models.json → api_key_env)
@@ -46,6 +46,17 @@ LOG_LEVEL=INFO
 Keys are added by the OWNER himself. The builder AI must never invent or hard-code keys.
 
 ## 5. `models.json` (example shape — owner fills ids/keys)
+
+The **+** button in the desktop status pill opens **Providers**, **Models**, and **Default models**.
+Choose a provider, save its base URL and key, then add the model's exact API ID and role.
+The default for each role can come from a different provider. The running agent loads changes
+before the next task. Anthropic and Gemini presets use their OpenAI compatible endpoints.
+
+Existing entries with `base_url` and `api_key_env` still load. Entries with a `provider` inherit
+the endpoint and credential from `providers`, and `routes` maps each role to its default
+model entry name. Keys entered in the dialog go to Windows Credential Manager. A Vision
+selection alone does not enable sending PC screenshots to a model.
+
 ```json
 {
   "models": [
@@ -66,9 +77,9 @@ Allowed `task` values: `fast, reasoning, coding, vision, embedding, asr, tts`.
 ## 6. `config/settings.yaml` (defaults to create)
 ```yaml
 agent: {max_steps: 40, max_task_seconds: 600, max_parallel_tasks: 1, progress_mode: key_steps, quiet_hours: ""}
-cursor: {enabled: true, svg_path: assets/cursor.svg, size_px: 28, hotspot: [0, 0], speed: fast, show_label: true}
+cursor: {enabled: true, svg_path: assets/cursor.svg, size_px: 48, hotspot: [24, 14], speed: normal, keep_visible: true, show_label: true}
 input: {mode: auto, pause_when_user_active: true, restore_cursor_position: true}
-screen: {max_image_edge: 1280, capture_format: png}
+screen: {max_image_edge: 1280, capture_format: png, share_with_models: false}
 storage: {screenshot_retention_days: 7, db_path: data/fultos.db}
 security: {mode: normal, confirm_timeout_s: 120, kill_hotkey: "ctrl+alt+shift+k"}
 channels: {telegram: {enabled: true}, voice: {enabled: false}}
@@ -83,6 +94,11 @@ python main.py --debug      # console window + verbose logs
 ```
 
 ## 8. Run in background / autostart
+
+Send `/voice on` or `/voice off` from Telegram to control speech on the PC's default audio
+device. Use `/cursor on` or `/cursor off` to show or hide the cursor. `/screenshot` saves a
+file under `data/screenshots/` on the PC.
+
 ```powershell
 python scripts/install_autostart.py     # Task Scheduler "At log on", runs pythonw.exe main.py
 python scripts/uninstall_autostart.py

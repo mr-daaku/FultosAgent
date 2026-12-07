@@ -72,7 +72,8 @@ EXCLUDE = re.compile(
 )
 PING_TOOL = [{"type": "function", "function": {
     "name": "ping", "description": "Call this tool to say ping.",
-    "parameters": {"type": "object", "properties": {"msg": {"type": "string"}}, "required": ["msg"]}}}]
+    "parameters": {"type": "object", "properties": {"msg": {"type": "string"}},
+                   "required": ["msg"]}}}]
 
 
 def load_env():
@@ -137,9 +138,13 @@ def probe(key, model, kind):
                    "messages": [{"role": "user", "content": "Call the ping tool with msg 'hi'."}]}
     elif kind == "vision":
         img = base64.b64encode(tiny_png()).decode()
-        payload = {"model": model, "temperature": 0, "max_tokens": 256, "messages": [{"role": "user", "content": [
-            {"type": "text", "text": "What is the main color of this image? Answer with one word."},
-            {"type": "image_url", "image_url": {"url": "data:image/png;base64," + img}}]}]}
+        caption = "What is the main color of this image? Answer with one word."
+        content = [
+            {"type": "text", "text": caption},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64," + img}},
+        ]
+        payload = {"model": model, "temperature": 0, "max_tokens": 256,
+                   "messages": [{"role": "user", "content": content}]}
     else:
         payload = {"model": model, "temperature": 0, "max_tokens": 64,
                    "messages": [{"role": "user", "content": "Reply with the single word: ok"}]}
@@ -153,7 +158,9 @@ def probe(key, model, kind):
         err = ""
         if isinstance(body, dict):
             e = body.get("error")
-            err = body.get("detail") or (e.get("message") if isinstance(e, dict) else e) or body.get("message") or ""
+            err = (body.get("detail")
+                   or (e.get("message") if isinstance(e, dict) else e)
+                   or body.get("message") or "")
         return False, False, ms, f"HTTP {code} {str(err)[:80]}"
     msg = ((body.get("choices") or [{}])[0]).get("message") or {}
     if kind == "vision":
@@ -211,14 +218,16 @@ def entry(role, name, mid, tools, fallbacks):
 
 def main():
     env = load_env()
-    key = next((env.get(v) or os.environ.get(v) for v in list(ROLE_ENV.values()) + ["NVIDIA_API_KEY"]
+    env_vars = list(ROLE_ENV.values()) + ["NVIDIA_API_KEY"]
+    key = next((env.get(v) or os.environ.get(v) for v in env_vars
                 if env.get(v) or os.environ.get(v)), "")
     if not key:
         print("ERROR: .env me NVIDIA_API_KEY_FAST nahi mila. Pehle `notepad .env` se key bharo.")
         return 1
     code, body = call("/models", key)
     if code != 200:
-        print(f"ERROR: model list nahi mili (HTTP {code}). Key galat ho sakti hai ya internet/proxy issue.")
+        print(f"ERROR: model list nahi mili (HTTP {code}). "
+              "Key galat ho sakti hai ya internet/proxy issue.")
         return 1
     all_ids = sorted({m.get("id", "") for m in body.get("data", []) if m.get("id")})
     print(f"{len(all_ids)} models mile.")
@@ -231,7 +240,8 @@ def main():
     test = "--no-test" not in sys.argv
     picks = {r: pick(r, key, all_ids, test) for r in ROLE_ENV}
     if not picks["fast"] or not picks["reasoning"]:
-        print("ERROR: fast/reasoning ke liye koi working model nahi mila. `--list` chalao aur PREFER list edit karo.")
+        print("ERROR: fast/reasoning ke liye koi working model nahi mila. "
+              "`--list` chalao aur PREFER list edit karo.")
         return 1
     names = {r: [f"{r}-main", f"{r}-backup"][: len(picks[r])] for r in picks}
     models = []
@@ -245,9 +255,31 @@ def main():
             if role == "coding" and i == 0 and picks["reasoning"]:
                 fb.append("reasoning-main")
             models.append(entry(role, names[role][i], mid, tools, fb))
+    document = {}
     if MODELS_PATH.exists():
-        MODELS_PATH.replace(MODELS_PATH.with_suffix(".json.bak"))
-    MODELS_PATH.write_text(json.dumps({"models": models}, indent=2) + "\n", encoding="utf-8")
+        previous = MODELS_PATH.read_text(encoding="utf-8-sig")
+        MODELS_PATH.with_suffix(".json.bak").write_text(previous, encoding="utf-8")
+        try:
+            saved = json.loads(previous)
+            if isinstance(saved, dict):
+                document = saved
+        except ValueError:
+            pass
+    generated = {model["name"]: model for model in models}
+    existing = []
+    for model in document.get("models", []):
+        replacement = generated.pop(model["name"], None)
+        if (
+            replacement is not None
+            and not model.get("provider")
+            and model.get("base_url") == replacement["base_url"]
+        ):
+            model = replacement
+        existing.append(model)
+    document["models"] = [*existing, *generated.values()]
+    staging = MODELS_PATH.with_suffix(".json.tmp")
+    staging.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    staging.replace(MODELS_PATH)
     filled = write_env_missing(env, key)
     print("\nmodels.json ban gayi:")
     for m in models:

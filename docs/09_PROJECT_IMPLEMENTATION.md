@@ -29,9 +29,9 @@ This is the builder AI's **work order**. Do tasks strictly in order. After each 
 - [x] **T1.4** Tools (safe first): `meta/done, ask_user, wait`; `screen/screenshot`; `windows/list_windows, list_processes`; `files/list_dir, read_file`; `system/system_info, clipboard_get`; `shell/run_command`. One tool at a time with tests.
 - [x] **T1.5** `brain/prompts/system.md`, `context_builder.py`, `loop_guard.py`, `agent_loop.py`, `core/task_manager.py`. *Check:* scenario test "list my windows" with fake LLM.
 - [x] **T1.6** `channels/base.py` + `channels/telegram/*` (auth, text handler, commands `/start /status /stop /screenshot`, formatter, progress message editing). *Check:* e2e: message â†’ task â†’ reply.
-- [ ] **T1.7** Input drivers `drivers/input/*` (`sendinput_driver` first, then `uia_driver`, `postmsg_driver`, `selector`, `user_activity`).
-- [ ] **T1.8** Overlay: `cursor/overlay_process.py`, `animator.py`, `overlay_client.py`, `cursor_state.py`; protocol from `05_API.md Â§4`. *Check:* `scripts/dev_tool.py cursor move 500 500` shows the SVG cursor gliding; overlay crash doesn't kill app.
-- [ ] **T1.9** Mouse/keyboard tools: `mouse/move, click, double_click, right_click, drag, scroll`, `keyboard/type_text, press_key, hotkey`, `windows/focus_window, open_app, close_app, minimize, maximize, close_window, ui_tree, ui_click`. Each moves the overlay first.
+- [x] **T1.7** Input drivers `drivers/input/*` (`sendinput_driver` first, then `uia_driver`, `postmsg_driver`, `selector`, `user_activity`).
+- [x] **T1.8** Overlay: `cursor/overlay_process.py`, `animator.py`, `overlay_client.py`, `cursor_state.py`; protocol from `05_API.md §4`. *Check:* `scripts/dev_tool.py cursor move 500 500` shows the SVG cursor gliding; overlay crash doesn't kill app.
+- [x] **T1.9** Mouse/keyboard tools: `mouse/move, click, double_click, right_click, drag, scroll`, `keyboard/type_text, press_key, hotkey`, `windows/focus_window, open_app, close_app, minimize, maximize, close_window, ui_tree, ui_click`. Each moves the overlay first.
 - [ ] **T1.10** Confirmation flow: `security/confirmation.py` + `channels/telegram/confirm_buttons.py` (Allow once / Allow for task / Deny, timeout). Replace the T1.2 stub.
 - [ ] **T1.11** Remaining tools: `files/write_file, move_file, copy_file, delete_file (recycle bin), search_files, zip_files`; `shell/run_script, start_background, stop_background`; `system/*`; `browser/*`; `screen/ocr, find_text, find_image, describe`.
 - [ ] **T1.12** Tray (`tray/tray.py`), kill switch (`security/kill_switch.py`, `core/hotkeys.py`).

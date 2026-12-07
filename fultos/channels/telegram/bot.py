@@ -9,12 +9,14 @@ tests subclass and collect instead of hitting Telegram (FakeTelegram, 14 §2).
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
 from telegram import BotCommand, Update
 from telegram.constants import ChatAction
-from telegram.ext import Application, ContextTypes, MessageHandler, filters
+from telegram.error import TelegramError
+from telegram.ext import Application, ContextTypes, ExtBot, MessageHandler, filters
 
 from fultos.channels.base import Channel, OutboundEvent
 from fultos.channels.telegram import handlers as h
@@ -37,8 +39,29 @@ COMMANDS = [
     BotCommand("start", "help"),
     BotCommand("status", "current task + state"),
     BotCommand("stop", "cancel the running task"),
-    BotCommand("screenshot", "grab the screen now"),
+    BotCommand("screenshot", "save a screenshot on the PC"),
+    BotCommand("voice", "turn PC speech on or off"),
+    BotCommand("cursor", "show or hide the virtual cursor"),
 ]
+
+
+class _PollingBot(ExtBot):
+    """Report the connection using the real update requests."""
+
+    __slots__ = ("_report",)
+
+    def __init__(self, token: str, report: Callable[[str], Awaitable[None]]) -> None:
+        super().__init__(token)
+        object.__setattr__(self, "_report", report)
+
+    async def get_updates(self, *args: Any, **kwargs: Any) -> tuple[Update, ...]:
+        try:
+            updates = await super().get_updates(*args, **kwargs)
+        except TelegramError:
+            await self._report("offline")
+            raise
+        await self._report("connected")
+        return updates
 
 
 class TelegramChannel(Channel):
@@ -51,6 +74,7 @@ class TelegramChannel(Channel):
         self.deps = deps
         self._app: Application | None = None
         self._started = False
+        self._connection = "offline"
         self._notifier = h.Notifier(send_text=self._out_text, edit_text=self._out_edit)
 
     # --- lifecycle ----------------------------------------------------------
@@ -59,27 +83,31 @@ class TelegramChannel(Channel):
         if self._started:
             return
         if polling:
+            await self._report_connection("connecting")
             try:
-                token = require_env("TELEGRAM_BOT_TOKEN")
-            except ConfigError as exc:
+                await self._start_polling(require_env("TELEGRAM_BOT_TOKEN"))
+            except (ConfigError, TelegramError) as exc:
                 log.error(f"telegram not started: {exc}")
+                await self._stop_transport()
+                await self._report_connection("offline")
                 return
-            self._app = Application.builder().token(token).build()
-            self._app.add_handler(MessageHandler(filters.COMMAND, self._dispatch))
-            self._app.add_handler(
-                MessageHandler(filters.TEXT & ~filters.COMMAND, self._dispatch)
-            )
-            self._app.add_error_handler(self._on_error)
-            await self._app.initialize()
-            await self._app.start()
-            if self._app.updater is not None:
-                await self._app.updater.start_polling(drop_pending_updates=True)
-            await self._app.bot.set_my_commands(COMMANDS)
         if self.bus is not None:
             for event_type in BUS_EVENTS:
                 self.bus.subscribe(event_type, self._notifier.handle)
         self._started = True
         log.info("telegram channel started" + (" (polling)" if polling else " (no polling)"))
+
+    async def _start_polling(self, token: str) -> None:
+        bot = _PollingBot(token, self._report_connection)
+        self._app = Application.builder().bot(bot).build()
+        self._app.add_handler(MessageHandler(filters.COMMAND, self._dispatch))
+        self._app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self._dispatch))
+        self._app.add_error_handler(self._on_error)
+        await self._app.initialize()
+        await self._app.start()
+        await self._app.bot.set_my_commands(COMMANDS)
+        if self._app.updater is not None:
+            await self._app.updater.start_polling(drop_pending_updates=True)
 
     async def stop(self) -> None:
         if not self._started:
@@ -88,16 +116,28 @@ class TelegramChannel(Channel):
         if self.bus is not None:
             for event_type in BUS_EVENTS:
                 self.bus.unsubscribe(event_type, self._notifier.handle)
+        await self._stop_transport()
+        await self._report_connection("offline")
+        log.info("telegram channel stopped")
+
+    async def _stop_transport(self) -> None:
         if self._app is not None:
             try:
-                if self._app.updater is not None:
+                if self._app.updater is not None and self._app.updater.running:
                     await self._app.updater.stop()
-                await self._app.stop()
+                if self._app.running:
+                    await self._app.stop()
                 await self._app.shutdown()
             except Exception as exc:  # noqa: BLE001 — shutdown must never raise
                 log.warning(f"telegram shutdown: {type(exc).__name__}: {exc}")
             self._app = None
-        log.info("telegram channel stopped")
+
+    async def _report_connection(self, state: str) -> None:
+        if state != self._connection:
+            self._connection = state
+            log.info(f"telegram connection: {state}")
+            if self.bus is not None:
+                await self.bus.emit("channel.status", channel=self.name, state=state)
 
     # --- inbound ------------------------------------------------------------
 
@@ -175,11 +215,10 @@ class TelegramChannel(Channel):
 
         try:
             payload = await asyncio.to_thread(Path(path).read_bytes)
-        except OSError as exc:
-            log.warning(f"cannot read {path}: {exc}")
-            await self._out_text(chat_id, f"File missing: {Path(path).name}")
-            return
-        await self._app.bot.send_photo(chat_id, photo=io.BytesIO(payload))
+            await self._app.bot.send_photo(chat_id, photo=io.BytesIO(payload))
+        except (OSError, TelegramError) as exc:
+            log.warning(f"screenshot delivery failed: {type(exc).__name__}")
+            await self._out_text(chat_id, "❌ I couldn't send the screenshot.")
 
     async def _out_typing(self, chat_id: int) -> None:
         if self._app is None:

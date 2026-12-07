@@ -7,13 +7,16 @@ models.json `fallbacks` chain on API errors/timeouts, accumulates token usage in
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 
 from fultos.brain.model_router import ModelRouter
-from fultos.core.config import ModelEntry
+from fultos.core.config import ConfigError, ModelEntry
 from fultos.core.errors import LLMError
 from fultos.core.logger import get_logger
 from fultos.integrations.openai_compat import ChatReply, CompatClient, Usage
+from fultos.security.secrets import redact
+from fultos.utils import paths
 
 log = get_logger("brain")
 
@@ -23,8 +26,31 @@ class LLMClient:
 
     def __init__(self, router: ModelRouter | None = None) -> None:
         self.router = router if router is not None else ModelRouter()
+        self._config_path = paths.MODELS_FILE if router is None else None
+        self._revision = self._config_path.stat().st_mtime_ns if self._config_path else None
         self._clients: dict[str, CompatClient] = {}
         self.usage = Usage()  # cumulative for the current task (04 §1 tokens_in/out)
+
+    async def begin_task(self) -> None:
+        self.reset_usage()
+        if self._config_path is None:
+            return
+        try:
+            revision = self._config_path.stat().st_mtime_ns
+            if revision == self._revision:
+                return
+            router = ModelRouter()
+        except (ConfigError, OSError) as exc:
+            log.warning(f"Could not reload model settings: {exc}")
+            return
+        self.router, self._revision = router, revision
+        await self.close()
+
+    async def close(self) -> None:
+        clients, self._clients = self._clients, {}
+        await asyncio.gather(
+            *(client.close() for client in clients.values()), return_exceptions=True,
+        )
 
     def client_for(self, entry: ModelEntry) -> CompatClient:
         key = f"{entry.name}:{entry.model_id}"
@@ -50,6 +76,10 @@ class LLMClient:
         if primary is None:
             raise LLMError("models.json has no usable entries — run main.py --check")
         chain = [primary, *self.router.fallback_chain(primary)]
+        if needs_image:
+            chain = [entry for entry in chain if entry.supports_vision]
+            if not chain:
+                raise LLMError("No configured Vision model accepts images.")
         errors: list[str] = []
         for entry in chain:
             if entry.is_placeholder:
@@ -59,7 +89,7 @@ class LLMClient:
             try:
                 reply = await self.client_for(entry).chat(messages, tools, on_delta=on_delta)
             except Exception as exc:  # noqa: BLE001 — fail over, then report all errors
-                errors.append(f"{entry.name}: {type(exc).__name__}: {exc}")
+                errors.append(redact(f"{entry.name}: {type(exc).__name__}: {exc}"))
                 log.warning(f"{entry.name} failed → next in chain: {errors[-1]}")
                 continue
             self._record(entry, reply, step)

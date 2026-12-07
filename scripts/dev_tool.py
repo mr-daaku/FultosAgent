@@ -1,10 +1,11 @@
-"""scripts/dev_tool.py — developer CLI (07 file tree).
+"""scripts/dev_tool.py - developer CLI (07 file tree).
 
     python scripts/dev_tool.py --llm-smoke             # 1-token ping per models.json entry
     python scripts/dev_tool.py --llm-smoke reasoning   # ping one role only
     python scripts/dev_tool.py <tool.name> --args '{}' # run one tool from the CLI (T1.7+)
+    python scripts/dev_tool.py cursor move 500 500     # drive the overlay (T1.8 check)
 
-Exit code 0 only when every pinged model answers — used as T1.1's live smoke test.
+Exit code 0 only when every pinged model answers - used as T1.1's live smoke test.
 """
 
 from __future__ import annotations
@@ -74,12 +75,56 @@ async def run_tool(name: str, args_json: str) -> int:
     return 0 if result.ok else 1
 
 
+async def run_cursor(rest: list[str]) -> int:
+    """`dev_tool cursor move 500 500` — drive a live overlay (T1.8 check)."""
+    from fultos.cursor.overlay_client import OverlayClient
+
+    if not rest:
+        print("usage: dev_tool cursor <show|hide|move X Y [ms]|click X Y [btn]|"
+              "state S|label TEXT>")
+        return 2
+    op, *tail = rest
+    client = OverlayClient()
+    if not await client.start():
+        print("overlay did not start - see logs/cursor.log (agent keeps working)")
+        return 1
+    try:
+        if op == "show":
+            client.show()
+        elif op == "hide":
+            client.hide()
+        elif op == "move":
+            client.move(int(tail[0]), int(tail[1]),
+                        ms=int(tail[2]) if len(tail) > 2 else None)
+        elif op == "click":
+            client.click(int(tail[0]), int(tail[1]),
+                         tail[2] if len(tail) > 2 else "left")
+        elif op == "state":
+            client.state(tail[0])
+        elif op == "label":
+            client.label(" ".join(tail))
+        else:
+            print(f"unknown cursor op {op!r}")
+            await client.stop()
+            return 2
+    except (ValueError, IndexError) as exc:
+        print(f"bad cursor args: {exc}")
+        await client.stop()
+        return 2
+    await asyncio.sleep(1.5)  # watch the glide / ripple / fade
+    await client.stop()
+    print(f"OK cursor {rest}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="dev_tool", description=__doc__)
     parser.add_argument("--llm-smoke", nargs="?", const="", metavar="ROLE",
                         help="ping models: all roles, or one role (fast/reasoning/...)")
     parser.add_argument("--args", default="{}", help="JSON arguments for the tool mode")
     parser.add_argument("tool", nargs="?", help="tool name to run, e.g. mouse.click")
+    parser.add_argument("rest", nargs="*",
+                        help="extra words: cursor move 500 500")
     return parser
 
 
@@ -88,6 +133,8 @@ def main(argv: list[str] | None = None) -> int:
     setup_logging()
     if args.llm_smoke is not None:
         return asyncio.run(smoke(args.llm_smoke or None))
+    if args.tool == "cursor":
+        return asyncio.run(run_cursor(args.rest))
     if args.tool:
         return asyncio.run(run_tool(args.tool, args.args))
     build_parser().print_help()

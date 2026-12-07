@@ -30,6 +30,13 @@ PATTERNS: list[tuple[re.Pattern[str], str]] = [
 ]
 
 _VALUES: tuple[str, ...] | None = None  # cache: read .env once per process
+_PROVIDER_KEYS: set[str] = set()
+
+
+def remember_secret(value: str) -> None:
+    """Mask a provider key after it is read from Windows Credential Manager."""
+    if value:
+        _PROVIDER_KEYS.add(value)
 
 
 def secret_values() -> tuple[str, ...]:
@@ -50,7 +57,7 @@ def redact(text: str) -> str:
     """Mask secret values and secret-shaped substrings in free text (11 §7)."""
     if not text:
         return text
-    for value in secret_values():
+    for value in (*secret_values(), *sorted(_PROVIDER_KEYS, key=len, reverse=True)):
         if value in text:
             text = text.replace(value, "***")
     for pattern, repl in PATTERNS:

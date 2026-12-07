@@ -13,6 +13,9 @@ from typing import Any
 from fultos.brain import context_builder
 from fultos.brain.loop_guard import LoopGuard
 from fultos.core.logger import get_logger
+from fultos.drivers.windows.edge import requested_url
+from fultos.drivers.windows.start_menu import requested_app
+from fultos.integrations.openai_compat import ToolCall
 from fultos.security import gate, permissions
 from fultos.tools.base import ToolContext, ToolResult
 
@@ -20,7 +23,7 @@ log = get_logger("agent")
 
 #: tools after which a fresh screenshot is attached (06 §2: verify after UI changes)
 VISUAL_PREFIXES = (
-    "mouse.", "keyboard.", "ui.", "windows.focus", "windows.minimize",
+    "mouse.", "keyboard.", "ui.", "windows.ui_click", "windows.focus", "windows.minimize",
     "windows.maximize", "windows.close", "windows.open_app", "windows.close_app",
 )
 
@@ -69,7 +72,23 @@ async def run(
         ctx.settings = ctx.settings or settings
         ctx.db = ctx.db or db
         ctx.log = ctx.log or log
+    ctx.actor = actor
     mode = getattr(getattr(settings, "security", None), "mode", "normal")
+    url = requested_url(task_text)
+    target = requested_app(task_text) if url is None else None
+    if url or target:
+        if stop := guard.check(0, tokens=_tokens(llm)):
+            return _stopped(stop, guard, 0, llm)
+        if url:
+            call = ToolCall("open-page", "browser.open_url", {"url": url})
+            summary = f"Opened {url} in Microsoft Edge."
+        else:
+            call = ToolCall("open-app", "windows.open_app", {"app_path": target})
+            summary = f"Opened {target}."
+        result = await _execute_call(ctx, registry, mode, call, 1)
+        if result.ok:
+            return _finish("done", summary, 1, guard, llm)
+        return _finish("failed", result.error or f"Could not open {url or target}.", 1, guard, llm)
     messages = context_builder.build(task_text)
     tools = registry.schemas(exclude=_disabled_tools())
     image_pending = False
@@ -97,18 +116,7 @@ async def run(
         done_summary: str | None = None
         for call in reply.tool_calls:
             guard.note_call(call.name, call.arguments)
-            decision = await gate.check(
-                call.name, call.arguments, db=db, task_id=task_id,
-                actor=actor, registry=registry, mode=mode,
-            )
-            if decision.action == "allow":
-                result = await registry.execute(call.name, call.arguments, ctx)
-                await _emit_progress(ctx, settings, steps, call.name)
-            else:
-                result = ToolResult(
-                    ok=False, error=f"denied by security gate: {decision.reason}"
-                )
-                log.warning(f"gate denied {call.name}: {decision.reason}")
+            result = await _execute_call(ctx, registry, mode, call, steps)
             guard.note_result(result.ok)
             messages.append(context_builder.tool_message(call, result))
             executed.append(call.name)
@@ -118,7 +126,8 @@ async def run(
 
         if done_summary is not None:
             return _finish("done", done_summary, steps, guard, llm)
-        if needs_visual_check(executed):
+        screen = getattr(settings, "screen", None)
+        if getattr(screen, "share_with_models", False) and needs_visual_check(executed):
             image_pending = await _attach_screenshot(messages, settings, guard, llm)
 
     reason = guard.stop_reason or "step limit"
@@ -126,6 +135,21 @@ async def run(
 
 
 # --- helpers ----------------------------------------------------------------
+
+
+async def _execute_call(
+    ctx: ToolContext, registry: Any, mode: str, call: ToolCall, step: int
+) -> ToolResult:
+    decision = await gate.check(
+        call.name, call.arguments, db=ctx.db, task_id=ctx.task_id,
+        actor=ctx.actor, registry=registry, mode=mode,
+    )
+    if not decision.allowed:
+        log.warning(f"gate denied {call.name}: {decision.reason}")
+        return ToolResult(ok=False, error=f"denied by security gate: {decision.reason}")
+    result = await registry.execute(call.name, call.arguments, ctx)
+    await _emit_progress(ctx, ctx.settings, step, call.name)
+    return result
 
 
 async def _emit_progress(

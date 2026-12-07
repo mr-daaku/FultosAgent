@@ -1,5 +1,6 @@
-# Phase 3 (voice) - install only when building voice support
+# PC speech uses Windows SAPI through pywin32 in requirements.txt.
+
+# Voice input and live microphone
 # faster-whisper
-# edge-tts
 # sounddevice
 # openwakeword

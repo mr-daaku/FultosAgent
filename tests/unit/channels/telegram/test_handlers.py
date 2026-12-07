@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -125,8 +126,9 @@ async def test_status_stop_screenshot_and_help_commands(db: Database) -> None:
     assert (await route_text("/start", deps))[0].text == h.HELP
     assert (await route_text("/status", deps))[0].text == "Fultos: idle"
     assert (await route_text("/stop", deps))[0].text == "Nothing running."
-    image = (await route_text("/screenshot", deps))[0]
-    assert image.kind == "image" and image.image_path.endswith("x.png")
+    saved = (await route_text("/screenshot", deps))[0]
+    assert saved.kind == "text" and "x.png" in (saved.text or "")
+    assert saved.image_path is None
     assert rec.inbound == []  # commands never become tasks
 
 
@@ -136,6 +138,28 @@ async def test_screenshot_failure_and_unknown_command(db: Database) -> None:
     assert failed.kind == "error"
     unknown = (await route_text("/frobnicate", make_deps(rec, db)))[0]
     assert "Unknown command" in (unknown.text or "")
+
+
+@pytest.mark.parametrize("message", ["Screen short  lo!", "Send me a screenshot"])
+async def test_plain_text_screenshot_bypasses_llm(db: Database, message: str) -> None:
+    rec = Recorder()
+    screenshot = AsyncMock(return_value="data/screenshots/captured.png")
+    events = await route_text(message, make_deps(rec, db, screenshot=screenshot))
+
+    screenshot.assert_awaited_once_with()
+    assert events[0].kind == "text" and screenshot.return_value in (events[0].text or "")
+    assert events[0].image_path is None
+    assert rec.inbound == []
+
+
+@pytest.mark.parametrize("command_name", ["voice", "cursor"])
+async def test_owner_can_toggle_pc_controls(db: Database, command_name: str) -> None:
+    control = AsyncMock(return_value="PC setting changed.")
+    deps = make_deps(Recorder(), db, **{command_name: control})
+    assert await route_text(f"/{command_name} off", deps, user_id=999) == []
+    events = await route_text(f"/{command_name} off", deps)
+    control.assert_awaited_once_with("off")
+    assert events[0].text == "PC setting changed."
 
 
 # --- Notifier (02 §4 task flow) ---------------------------------------------
