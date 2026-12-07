@@ -125,6 +125,21 @@ async def test_cancel_running_task_via_guard(db) -> None:
     assert await manager.cancel(task_id) is False  # not cancellable twice
 
 
+async def test_shutdown_cancels_active_and_queued_tasks(db: Database) -> None:
+    manager = TaskManager(db, settings=FakeSettings(), runner=_runner([], delay=120))
+    manager.start()
+    try:
+        active = await manager.submit("Running task", channel="dev")
+        queued = await manager.submit("Queued task", channel="dev")
+        assert await _wait_status(db, active, "running") == "running"
+    finally:
+        await asyncio.wait_for(manager.stop(), timeout=2)
+    for task_id in (active, queued):
+        task = await tasks_repo.get(db, task_id)
+        assert task and task["status"] == "cancelled" and task["finished_at"]
+    assert manager.active_task_id() is None
+
+
 async def test_cancel_queued_row_without_worker(db) -> None:
     manager = TaskManager(db, settings=FakeSettings(), runner=_runner([]))
     task_id = await manager.submit("queued", channel="api")

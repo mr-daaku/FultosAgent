@@ -24,11 +24,21 @@ user32.PostMessageW.restype = wintypes.BOOL
 user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND,
                                             ctypes.POINTER(wintypes.DWORD)]
 user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+user32.GetWindowLongW.restype = ctypes.c_long
+user32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_long]
+user32.SetWindowLongW.restype = ctypes.c_long
 
 WM_CLOSE = 0x0010
 SW_MINIMIZE, SW_MAXIMIZE, SW_RESTORE = 6, 3, 9
+GWL_EXSTYLE = -20
 
 _enum_windows = win_api._enum_windows  # same guarded callback walk (bugfix)
+
+
+def add_extended_style(hwnd: int, flags: int) -> None:
+    style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+    user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style | flags)
 
 
 def minimize(hwnd: int) -> bool:

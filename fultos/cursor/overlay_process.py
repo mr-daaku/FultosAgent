@@ -1,23 +1,13 @@
-"""cursor/overlay_process.py — PySide6 visual cursor (02 §2, 03 §4).
-
-Frameless, transparent, always-on-top, click-through window over the whole
-virtual desktop (WS_EX_LAYERED|TRANSPARENT|NOACTIVATE|TOOLWINDOW — 02 §2): it
-never takes focus and never swallows a click. JSON-line commands arrive on
-stdin via a reader thread (05 §4); states are painted by `cursor/painter.py`
-per 02 §2. `{"evt":"ready"}` goes out once the window is shown, and stdin EOF
-(client died) quits — no orphan overlays (03 §4).
-"""
+"""Render the click-through cursor and status pill via the overlay protocol (05 §4)."""
 
 from __future__ import annotations
 
-import ctypes
 import json
 import os
 import queue
 import sys
 import threading
 import time
-from ctypes import wintypes
 
 from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QPainter
@@ -27,17 +17,12 @@ from fultos.cursor import animator
 from fultos.cursor.cursor_state import STATE_VALUES, decode
 from fultos.cursor.painter import load_cursor_pixmap, paint_overlay
 from fultos.cursor.status_pill import StatusPill
-from fultos.drivers.windows import win_api
+from fultos.drivers.windows import win_api, win_state
+from fultos.drivers.windows.win_state import GWL_EXSTYLE as GWL_EXSTYLE
 
 Anim = tuple[float, int, QPointF, QPointF, float]
 
 WS_EX = 0x80000 | 0x20 | 0x800000 | 0x80  # layered|transparent|noactivate|toolwindow
-GWL_EXSTYLE = -20
-user32 = ctypes.windll.user32
-user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
-user32.GetWindowLongW.restype = ctypes.c_long
-user32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_long]
-user32.SetWindowLongW.restype = ctypes.c_long
 
 
 def emit(obj: dict) -> None:
@@ -101,7 +86,7 @@ class Overlay(QWidget):
             self.state, self.t0 = "idle", time.monotonic()
             self.show()
             self.raise_()
-            self._click_through()
+            win_state.add_extended_style(int(self.winId()), WS_EX)
 
     def apply(self, cmd: dict) -> None:
         """Apply one protocol command (05 §4) — Qt thread only."""
@@ -180,12 +165,6 @@ class Overlay(QWidget):
             self.update()
         self.phase += 1
 
-    def _click_through(self) -> None:
-        """Add WS_EX_LAYERED|TRANSPARENT|NOACTIVATE|TOOLWINDOW (02 §2)."""
-        hwnd = wintypes.HWND(int(self.winId()))
-        style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-        user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style | WS_EX)
-
     def paintEvent(self, _ev) -> None:
         if self.state != "hidden":
             paint_overlay(QPainter(self), self)
@@ -204,6 +183,7 @@ def main(argv: list[str] | None = None) -> int:
     app.setQuitOnLastWindowClosed(False)
     pill = StatusPill() if cfg.get("status_bar") else None
     if pill is not None:
+        pill.stop_requested.connect(lambda: emit({"evt": "stop_requested"}))
         pill.show()
     win = Overlay(cfg, pill)
     if cfg.get("visible", True):

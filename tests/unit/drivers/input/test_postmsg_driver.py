@@ -95,11 +95,12 @@ def test_press_key_and_hotkey_use_keydown_up(fake: FakeUser32) -> None:
                    (pm.WM_KEYUP, 67), (pm.WM_KEYUP, 17)]  # ctrl held down
 
 
-def test_scroll_wheel_delta_in_high_word(fake: FakeUser32) -> None:
-    pm.PostMsgDriver().scroll(100, 100, amount=-1)
+@pytest.mark.parametrize(("amount", "delta"), [(1, -120), (-1, 120), (50, -1200)])
+def test_scroll_wheel_delta_in_high_word(fake: FakeUser32, amount: int, delta: int) -> None:
+    pm.PostMsgDriver().scroll(100, 100, amount=amount)
     wheel = next(p for p in fake.posts if p[1] == pm.WM_MOUSEWHEEL)
     _h, _m, wparam, lparam = wheel
-    assert wparam >> 16 == (-1 * 120) & 0xFFFF  # signed delta in HIWORD
+    assert wparam >> 16 == delta & 0xFFFF  # signed delta in HIWORD
     assert lparam == (100 << 16) | 100  # WM_MOUSEWHEEL keeps SCREEN coords
 
 

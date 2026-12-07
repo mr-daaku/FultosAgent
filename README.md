@@ -62,11 +62,14 @@ or Custom and save the API base URL and key. On **Models**, add the model ID and
 **Default models**, choose Fast, Reasoning, Coding, and Vision separately. The next task uses
 the saved settings. New API keys are stored in Windows Credential Manager.
 
+Drag the grip on the left to move the status pill. **Stop** cancels work and shuts down
+FultosAgent. The pill remembers its position when the agent starts again.
+
 Website links and searches open in Microsoft Edge. Music requests use YouTube in Edge.
 
 ## Folder map (short)
 `fultos/tools/<category>/<feature>.py` — capabilities • `fultos/brain/` — agent loop & prompts • `fultos/security/` — gate, risk, audit • `fultos/drivers/` — OS access • `fultos/cursor/` — overlay • `fultos/channels/` — Telegram/voice • `fultos/api/` — FastAPI • `fultos/storage/` — SQLite • `tests/` • `docs/`
 
 ## Status
-v0.3.0 adds Phase 1.5 task planning, verification, recovery, and optional read-only
-desktop accessibility tools. Follow the remaining tasks in `docs/09_PROJECT_IMPLEMENTATION.md`.
+v0.4.0 adds verified YouTube playback and Edge scrolling, plus a movable
+status pill with a Stop button. Follow the remaining tasks in `docs/09_PROJECT_IMPLEMENTATION.md`.

@@ -50,7 +50,7 @@ def test_right_click_and_scroll(captured: list[list[si.INPUT]]) -> None:
     si.SendInputDriver().scroll(1, 2, amount=3)
     wheel = captured[-1][-1]
     assert wheel.mi.dwFlags & si.MOUSEEVENTF_WHEEL
-    assert wheel.mi.mouseData == 3 * si.WHEEL_DELTA
+    assert wheel.mi.mouseData == (-3 * si.WHEEL_DELTA) & 0xFFFFFFFF
 
 
 def test_unknown_button_is_unsupported() -> None:

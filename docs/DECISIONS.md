@@ -155,3 +155,14 @@ and Explorer folders by their exact path. It focuses a matching window. The
 registered Edge executable opens new destinations in the running browser, and
 a matching visible page is reused. Live VS Code and a second Notepad request
 both reported `Focused existing window`.
+
+2026-12-07 T1.11a — Use Chromium UI Automation for YouTube result clicks and
+Edge page scrolling. It exposes an exact watch link, the player timeline, and
+the document's vertical scroll position. Use SendInput if auto mode needs
+physical input. The playhead check excludes pre-roll ads. Standalone playback
+and explicit Edge or YouTube scrolling use one gated tool call without a model.
+
+2026-12-07 T1.12a — Store the desktop pill position in per-user Qt settings.
+Clamp moves to the current monitor's work area and use primary-screen placement
+when the saved monitor is unavailable. Stop takes the existing shutdown path
+and marks active and queued tasks as cancelled before closing the database.

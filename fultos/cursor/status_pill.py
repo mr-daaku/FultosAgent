@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from html import escape
 
-from PySide6.QtCore import QLineF, QRectF, Qt
+from PySide6.QtCore import QLineF, QRectF, QSettings, Qt, Signal
 from PySide6.QtGui import QColor, QFontDatabase, QIcon, QLinearGradient, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QMessageBox, QToolButton
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMessageBox, QToolButton
 
+from fultos.cursor.pill_position import DragGrip
 from fultos.cursor.provider_dialog import ProviderDialog
 
 _GREEN = "#4ee09d"
@@ -48,7 +49,9 @@ def _icon(kind: str, dot: str = "") -> QIcon:
 
 
 class StatusPill(QFrame):
-    def __init__(self) -> None:
+    stop_requested = Signal()
+
+    def __init__(self, settings: QSettings | None = None) -> None:
         flags = (Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
                  | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
         super().__init__(None, flags)
@@ -67,6 +70,8 @@ class StatusPill(QFrame):
         bar = QHBoxLayout(self)
         bar.setContentsMargins(10, 7, 13, 7)
         bar.setSpacing(9)
+        self.grip = DragGrip(self, settings)
+        bar.addWidget(self.grip)
         setup = QToolButton()
         setup.setIcon(_icon("setup"))
         setup.setFixedSize(38, 38)
@@ -87,6 +92,17 @@ class StatusPill(QFrame):
         self.mode = QLabel()
         self.mode.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.mode.setMinimumWidth(86)
+        self.stop_button = QToolButton()
+        self.stop_button.setText("■  Stop")
+        self.stop_button.setAccessibleName("Stop FultosAgent")
+        self.stop_button.setToolTip("Cancel work and shut down FultosAgent")
+        self.stop_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.stop_button.setStyleSheet(
+            "QToolButton { color: #ffdfdf; background: #492931; border: 1px solid #8c4d5e;"
+            " border-radius: 12px; padding: 6px 10px; font-weight: 600; }"
+            "QToolButton:hover { background: #753a48; }"
+        )
+        self.stop_button.clicked.connect(self._stop)
         bar.addWidget(setup)
         bar.addWidget(self._separator())
         bar.addWidget(self.bot)
@@ -94,8 +110,8 @@ class StatusPill(QFrame):
         bar.addWidget(self._separator())
         bar.addWidget(self.task, 1)
         bar.addWidget(self.mode)
-        self._place()
-        QApplication.instance().primaryScreenChanged.connect(self._place)
+        bar.addWidget(self.stop_button)
+        self.grip.restore()
         self.set_status({})
 
     @staticmethod
@@ -114,13 +130,10 @@ class StatusPill(QFrame):
         line.setStyleSheet("background: rgba(195, 215, 255, 40);")
         return line
 
-    def _place(self, _screen: object = None) -> None:
-        screen = QApplication.primaryScreen()
-        if screen is None:
-            return
-        bounds = screen.availableGeometry()
-        self.setFixedSize(min(540, bounds.width() - 30), 54)
-        self.move(bounds.x() + (bounds.width() - self.width()) // 2, bounds.top() + 12)
+    def _stop(self) -> None:
+        self.stop_button.setEnabled(False)
+        self.set_status({"agent": "stopping", "task": ""})
+        self.stop_requested.emit()
 
     def set_status(self, values: dict) -> None:
         self._values.update({key: str(values[key]) for key in self._values if key in values})
@@ -134,15 +147,17 @@ class StatusPill(QFrame):
             button.setToolTip(title)
             button.setAccessibleName(title)
         state = self._values["agent"]
-        title = self._values["task"] or "Waiting for a task"
+        title = self._values["task"] or ("Waiting for a task" if self.stop_button.isEnabled()
+                                        else "Shutting down")
         metrics = self.task.fontMetrics()
-        title_width = max(72, self.width() - 252)
+        title_width = max(0, self.width() - 346)
         display = metrics.elidedText(title, Qt.TextElideMode.ElideRight, title_width)
         self.task.setText(display)
         self.task.setToolTip(escape(title))
         caption, color = {
             "starting": ("Starting", _AMBER), "ready": ("Ready", _GREEN),
             "running": ("Running", _GREEN), "stopped": ("Stopped", _MUTED),
+            "stopping": ("Stopping", _AMBER),
             "error": ("Offline", "#ff9f9f"),
         }.get(state, ("Offline", _MUTED))
         self.mode.setText("●  " + caption)

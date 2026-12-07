@@ -1,7 +1,7 @@
 """cursor/cursor_state.py — overlay JSON-lines protocol (05 §4, 03 §4).
 
 Commands flow core → overlay on the child's stdin; events flow overlay → core
-on its stdout (`{"evt":"ready"}` / `{"evt":"error","msg":…}`). A side that
+on its stdout. A side that
 receives garbage never crashes: `decode` returns None and logs the line.
 """
 
@@ -19,7 +19,7 @@ STATES = ("idle", "moving", "clicking", "typing", "thinking", "error")
 #: `state` values the protocol accepts (05 §4)
 STATE_VALUES = ("thinking", "typing", "idle", "error")
 CURVES = ("linear", "ease")
-EVENTS = ("ready", "error")
+EVENTS = ("ready", "error", "stop_requested")
 
 
 def encode(cmd: str, **fields: Any) -> str:

@@ -50,7 +50,7 @@ class FultosApp:
         self.desktop: AgentDesktop | None = None
         self.speaker: tts.Speaker | None = None
         self.channel: TelegramChannel | None = None
-        self._stop_event: asyncio.Event | None = None
+        self._stop_event = asyncio.Event()
         self._display_task: str | None = None
 
     async def start(self) -> bool:
@@ -82,6 +82,7 @@ class FultosApp:
             self.settings.cursor,
             visible=cursor_on if isinstance(cursor_on, bool) else self.settings.cursor.enabled,
             status_bar=True,
+            on_stop_requested=self.request_stop,
         )
         if not await self.overlay.start():
             log.warning("overlay unavailable — tools run without the cursor")
@@ -98,14 +99,15 @@ class FultosApp:
 
     async def stop(self) -> None:
         log.info("FultosAgent stopping")
+        self._stop_event.set()
         if self.overlay is not None:
-            self.overlay.set_status(agent="stopped", task="")
-        if self.channel is not None:
-            await self.channel.stop()
-            self.channel = None
+            self.overlay.set_status(agent="stopping", task="")
         if self.manager is not None:
             await self.manager.stop()
             self.manager = None
+        if self.channel is not None:
+            await self.channel.stop()
+            self.channel = None
         if self.speaker is not None:
             await self.speaker.stop()
             self.speaker = None
@@ -120,7 +122,7 @@ class FultosApp:
         log.info("FultosAgent stopped")
 
     def _desktop_event(self, event: Event) -> None:
-        if self.overlay is None:
+        if self.overlay is None or self._stop_event.is_set():
             return
         if event.type == "channel.status" and event.data.get("channel") == "telegram":
             self.overlay.set_status(telegram=str(event.data.get("state", "offline")))
@@ -135,17 +137,22 @@ class FultosApp:
             else:
                 self.overlay.set_status(agent="ready", task="")
 
+    def request_stop(self) -> None:
+        if not self._stop_event.is_set():
+            log.info("Stop requested from the status pill")
+            self._stop_event.set()
+
+    async def wait_for_stop(self) -> None:
+        await self._stop_event.wait()
+
     async def run(self) -> int:
         """Normal run loop: start, channels, wait for signal, stop cleanly."""
         if not await self.start():
             return 1
         loop = asyncio.get_running_loop()
-        stop_event = asyncio.Event()
-        self._stop_event = stop_event
-
         def _on_signal(signum: int, _frame: object) -> None:
             log.info(f"signal {signum} received — shutting down")
-            loop.call_soon_threadsafe(stop_event.set)
+            loop.call_soon_threadsafe(self._stop_event.set)
 
         for sig in (signal.SIGINT, signal.SIGTERM):
             try:
@@ -153,11 +160,24 @@ class FultosApp:
             except (ValueError, OSError):  # non-main thread
                 pass
         try:
-            await self._start_channels()
-            await stop_event.wait()
+            if not self._stop_event.is_set():
+                await self._serve_channels()
         finally:
             await self.stop()
         return 0
+
+    async def _serve_channels(self) -> None:
+        startup = asyncio.create_task(self._start_channels())
+        stopping = asyncio.create_task(self.wait_for_stop())
+        try:
+            done, _ = await asyncio.wait((startup, stopping), return_when=asyncio.FIRST_COMPLETED)
+            if startup in done:
+                startup.result()
+                await stopping
+        finally:
+            startup.cancel()
+            stopping.cancel()
+            await asyncio.gather(startup, stopping, return_exceptions=True)
 
     # --- channels (registered here per 10 §4) --------------------------------
 

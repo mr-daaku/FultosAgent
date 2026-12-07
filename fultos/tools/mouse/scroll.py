@@ -1,7 +1,7 @@
 """mouse.scroll — wheel-scroll at a point (01 FR-1, 03 §6).
 
-Negative = scroll up (content moves down), positive = scroll down — the
-Win32 WHEEL_DELTA convention, clamped to ±10 notches per call by the driver.
+Negative = scroll up (content moves down), positive = scroll down.
+Drivers translate this to Windows wheel deltas and clamp to ±10 notches.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from fultos.tools.base import (
     ToolResult,
     input_mode,
     pause_for_owner,
-    show_intent,
+    point_before_click,
 )
 
 
@@ -33,14 +33,14 @@ class Scroll(Tool[ScrollParams]):
     name = "mouse.scroll"
     description = (
         "Scroll the wheel at (x, y): amount > 0 scrolls down, < 0 scrolls up. "
-        "Hover the area first so the right pane has focus."
+        "Use a point inside the content area you want to scroll."
     )
     risk = Risk.LOW
     Params = ScrollParams
     timeout_s = 10
 
     async def run(self, args: ScrollParams, ctx: ToolContext) -> ToolResult:
-        show_intent(ctx, args.x, args.y)  # overlay first (09 T1.9)
+        await point_before_click(ctx, args.x, args.y)
         try:
             via = await asyncio.to_thread(
                 selector.perform, "scroll", mode=input_mode(ctx),

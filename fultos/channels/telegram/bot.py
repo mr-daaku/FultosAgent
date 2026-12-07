@@ -81,12 +81,12 @@ class TelegramChannel(Channel):
             await self._app.updater.start_polling(drop_pending_updates=True)
 
     async def stop(self) -> None:
-        if not self._started:
+        if not self._started and self._app is None:
             return
-        self._started = False
-        if self.bus is not None:
+        if self._started and self.bus is not None:
             for event_type in BUS_EVENTS:
                 self.bus.unsubscribe(event_type, self._notifier.handle)
+        self._started = False
         await self._stop_transport()
         await self._report_connection("offline")
         log.info("telegram channel stopped")

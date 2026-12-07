@@ -72,3 +72,11 @@ async def add_usage(
         " tokens_out = tokens_out + ? WHERE id = ?",
         (steps, tokens_in, tokens_out, task_id),
     )
+
+
+async def cancel_pending(db: Database, task_id: str, reason: str) -> None:
+    await db.execute(
+        "UPDATE tasks SET status = 'cancelled', summary = ?, error = ?, finished_at = ?"
+        " WHERE id = ? AND status IN ('queued', 'running')",
+        (reason, reason, utcnow_iso(), task_id),
+    )

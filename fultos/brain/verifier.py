@@ -143,6 +143,16 @@ async def _native_evidence(
     if name == "windows.focus_window" and data.get("hwnd") and after:
         return match(after.hwnd == data["hwnd"], "Requested window is foreground.",
                      "Requested window is not foreground.")
+    if name == "browser.play_youtube":
+        first, last = data.get("position_from_s"), data.get("position_to_s")
+        if isinstance(first, (int, float)) and isinstance(last, (int, float)) and last > first:
+            return Verdict("ok", f"YouTube playhead advanced from {first:.1f} to {last:.1f} s.")
+        return Verdict("failed", "YouTube playback could not be verified.")
+    if name == "browser.scroll_page":
+        first, last = data.get("from_percent"), data.get("to_percent")
+        if isinstance(first, (int, float)) and isinstance(last, (int, float)) and first != last:
+            return Verdict("ok", f"Edge page position moved from {first:.1f}% to {last:.1f}%.")
+        return Verdict("failed", "Edge page movement could not be verified.")
     if name.startswith("browser.") and isinstance(data.get("url"), str):
         url = data["url"].removeprefix("https://").removeprefix("http://").rstrip("/")
         parts = urlsplit(data["url"])

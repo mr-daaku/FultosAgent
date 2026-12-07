@@ -116,6 +116,19 @@ async def test_overlay_that_never_starts_fails_softly() -> None:
     assert client.send("show") is False  # soft failure, never raises
 
 
+async def test_overlay_can_request_app_shutdown_with_svg_hidden() -> None:
+    requested = asyncio.Event()
+    client = OverlayClient(
+        argv=FAKE, visible=False, status_bar=True, on_stop_requested=requested.set,
+    )
+    assert await client.start()
+    try:
+        assert client.send("status", agent="test_stop_request")
+        await asyncio.wait_for(requested.wait(), timeout=3)
+    finally:
+        await client.stop()
+
+
 async def test_spawn_error_disables_the_client() -> None:
     client = OverlayClient(argv=["definitely-not-a-real-overlay.exe"],
                            ready_timeout=0.3)

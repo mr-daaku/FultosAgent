@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
+from threading import Event
 from typing import Any
 
 from fultos.brain import agent_loop
@@ -12,7 +14,7 @@ from fultos.brain.agent_loop import LoopOutcome
 from fultos.brain.llm_client import LLMClient
 from fultos.brain.loop_guard import LoopGuard
 from fultos.core.logger import get_logger
-from fultos.drivers.input import user_activity
+from fultos.drivers.input import selector, user_activity
 from fultos.storage.db import Database
 from fultos.storage.repositories import tasks_repo
 from fultos.tools.base import ToolContext
@@ -45,53 +47,51 @@ class TaskManager:
         self._active_id: str | None = None
         self._active_guard: LoopGuard | None = None
         self._active_ctx: ToolContext | None = None
+        self._shutdown = Event()
 
     def start(self) -> None:
-        """Start the queue worker (idempotent)."""
         if self._worker is None:
+            self._shutdown = Event()
             self._worker = asyncio.create_task(self._work())
             log.info("task worker started (max_parallel_tasks=1)")
 
     async def stop(self) -> None:
-        """Stop the worker; a running task is cancelled first (app shutdown)."""
+        self._shutdown.set()
         if self._active_guard is not None:
             self._active_guard.cancel("shutting down")
         if self._worker is not None:
             self._worker.cancel()
-            try:
+            with suppress(asyncio.CancelledError):
                 await self._worker
-            except asyncio.CancelledError:
-                pass
             self._worker = None
+        while not self._queue.empty():
+            await tasks_repo.cancel_pending(self.db, self._queue.get_nowait(), "Agent stopped.")
 
     async def submit(self, text: str, *, channel: str, user_ref: str | None = None) -> str:
-        """Queue a task; returns its id immediately (row status = queued)."""
         task_id = str(uuid.uuid4())
-        await tasks_repo.create(
-            self.db, id=task_id, channel=channel, user_ref=user_ref,
-            input_text=text, status="queued",
-        )
+        await tasks_repo.create(self.db, id=task_id, channel=channel, user_ref=user_ref,
+                                input_text=text)
         await self._emit("task.created", task_id=task_id, channel=channel)
         log.info(f"task queued {task_id} channel={channel}: {text[:80]!r}")
-        await self._queue.put(task_id)
+        if self._shutdown.is_set():
+            await tasks_repo.cancel_pending(self.db, task_id, "Agent stopped.")
+        else:
+            self._queue.put_nowait(task_id)
         return task_id
 
     async def run_now(self, task_id: str) -> LoopOutcome | None:
-        """Run one queued task immediately (tests / direct API use)."""
         row = await tasks_repo.get(self.db, task_id)
         if row is None or row["status"] != "queued":
             return None
         return await self._execute(row)
 
     async def cancel(self, task_id: str) -> bool:
-        """Cancel the running task (guard flag) or a queued row. False if not found."""
         if task_id == self._active_id and self._active_guard is not None:
             self._active_guard.cancel()
             return True
         return await self._finish_queued(task_id, "cancelled")
 
     async def pause(self, task_id: str) -> bool:
-        """Pause the running task (guard flag) or a queued row. False if not found."""
         if task_id == self._active_id and self._active_guard is not None:
             self._active_guard.pause()
             return True
@@ -125,10 +125,11 @@ class TaskManager:
     async def _work(self) -> None:
         while True:
             task_id = await self._queue.get()
-            row = await tasks_repo.get(self.db, task_id)
-            if row is None or row["status"] != "queued":
-                continue  # cancelled/paused while waiting in the queue
-            await self._execute(row)
+            try:
+                await self.run_now(task_id)
+            except asyncio.CancelledError:
+                await tasks_repo.cancel_pending(self.db, task_id, "Agent stopped.")
+                raise
 
     def _runner_for(self) -> Runner:
         if self._runner is not None:
@@ -159,14 +160,16 @@ class TaskManager:
                           cursor=self.overlay, log=log, drivers=self.desktop,
                           extra={"offline": row["channel"] == "dev"})
         self._active_ctx = ctx
-        await tasks_repo.mark_started(self.db, task_id)
-        await self._emit("task.started", task_id=task_id, title=str(row["input_text"]))
+        token = selector.shutdown_event.set(self._shutdown)
         try:
+            await tasks_repo.mark_started(self.db, task_id)
+            await self._emit("task.started", task_id=task_id, title=str(row["input_text"]))
             outcome = await self._runner_for()(task_id, str(row["input_text"]), guard, ctx)
         except Exception as exc:  # noqa: BLE001 — runner must never crash the worker
             log.exception(f"task {task_id} runner crashed")
             outcome = LoopOutcome("failed", f"{type(exc).__name__}: {exc}")
         finally:
+            selector.shutdown_event.reset(token)
             if getattr(getattr(self.settings, "input", None), "restore_cursor_position", True):
                 user_activity.restore_cursor()
             self._active_id, self._active_guard, self._active_ctx = None, None, None
@@ -191,9 +194,8 @@ class TaskManager:
         return True
 
     async def _emit(self, event_type: str, **data: Any) -> None:
-        if self.bus is None:
-            return
-        try:
-            await self.bus.emit(event_type, **data)
-        except Exception as exc:  # noqa: BLE001 — events must never break a task
-            log.error(f"bus emit {event_type} failed: {type(exc).__name__}: {exc}")
+        if self.bus is not None:
+            try:
+                await self.bus.emit(event_type, **data)
+            except Exception as exc:  # noqa: BLE001 — events must never break a task
+                log.error(f"bus emit {event_type} failed: {type(exc).__name__}: {exc}")

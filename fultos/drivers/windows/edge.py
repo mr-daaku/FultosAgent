@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import winreg
+from dataclasses import dataclass
 from urllib.parse import quote_plus, urlsplit
 
 from fultos.drivers.windows import start_menu, uia_walk, win_api
@@ -91,3 +92,36 @@ def search_url(query: str, youtube: bool = False) -> str:
     if youtube:
         return f"https://www.youtube.com/results?search_query={encoded}"
     return f"https://www.bing.com/search?q={encoded}"
+
+
+@dataclass(frozen=True)
+class ScrollPosition:
+    point: tuple[int, int]
+    percent: float
+
+
+def document_scroll(hwnd: int, *, pages: int = 0, youtube: bool = False) -> ScrollPosition | None:
+    """Read the active Edge document's scroll position and optionally page-scroll it."""
+    from comtypes import COMError
+    from pywinauto.uia_defines import NoPatternInterfaceError, get_elem_interface
+
+    with uia_walk.automation_thread():
+        for doc in uia_walk._root(hwnd).descendants(control_type="Document")[:8]:
+            if doc.element.CurrentIsOffscreen:
+                continue
+            if youtube:
+                url = urlsplit(uia_walk._pattern_text(doc, "Value"))
+                if url.netloc.casefold() not in {"youtube.com", "www.youtube.com", "m.youtube.com"}:
+                    continue
+            try:
+                pattern = get_elem_interface(doc.element, "Scroll")
+                if not pattern.CurrentVerticallyScrollable:
+                    continue
+                before = ScrollPosition(uia_walk.center(doc), pattern.CurrentVerticalScrollPercent)
+                for _ in range(abs(pages)):
+                    # UIA ScrollAmount: LargeDecrement=0, NoAmount=2, LargeIncrement=3.
+                    pattern.Scroll(2, 3 if pages > 0 else 0)
+                return before
+            except (COMError, NoPatternInterfaceError):
+                continue
+    return None

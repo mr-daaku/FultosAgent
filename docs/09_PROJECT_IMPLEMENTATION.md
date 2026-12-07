@@ -50,6 +50,11 @@ This is the builder AI's **work order**. Do tasks strictly in order. After each 
 - [ ] **D5** `desktop.open_surface` and `desktop.notifications`. Update docs 03/05/07/08/09/13.
 - [ ] **D6** After benchmark approval, run `scripts/bench_desktop.py`, record `docs/BENCH.md`, and choose the default using doc 16 §9.
 
+## Windows usability fixes
+
+- [x] **T1.11a** Play the first visible YouTube video result in Edge using its accessibility tree, verify player progress, and fix Chromium scroll direction and input. Check playback and scroll on Windows with local screenshots.
+- [x] **T1.12a** Add a movable status pill and a Stop button that shuts down FultosAgent. Check drag, restart position, and shutdown on Windows with local screenshots.
+
 ## PHASE 1 — Core agent completion
 
 - [ ] **T1.10** Confirmation flow: `security/confirmation.py` + `channels/telegram/confirm_buttons.py` (Allow once / Allow for task / Deny, timeout). Replace the T1.2 stub.

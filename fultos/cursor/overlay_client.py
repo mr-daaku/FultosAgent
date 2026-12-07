@@ -1,11 +1,4 @@
-"""cursor/overlay_client.py — spawn, drive and restart the overlay child (03 §4).
-
-The visual cursor is a separate PySide6 process speaking JSON lines over its
-stdin/stdout (05 §4). Everything here is fire-and-forget: `send` never raises,
-a child that dies after `ready` is restarted up to `max_restarts` times and
-then the client goes permanently quiet — "agent keeps working without it"
-(03 §4). `events` keeps the overlay's stdout messages for tests and errors.
-"""
+"""Drive and restart the cursor and status pill subprocess over JSON lines (05 §4)."""
 
 from __future__ import annotations
 
@@ -13,6 +6,7 @@ import asyncio
 import json
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -35,10 +29,12 @@ class OverlayClient:
                  argv: list[str] | None = None, max_restarts: int = 3,
                  ready_timeout: float = READY_TIMEOUT_S,
                  restart_delay: float = RESTART_DELAY_S,
-                 visible: bool | None = None, status_bar: bool = False) -> None:
+                 visible: bool | None = None, status_bar: bool = False,
+                 on_stop_requested: Callable[[], None] | None = None) -> None:
         self.cfg = cfg or CursorCfg()
         self.visible = self.cfg.enabled if visible is None else visible
         self.status_bar = status_bar
+        self._on_stop_requested = on_stop_requested
         self._status: dict[str, str] = {}
         self._argv = argv or [sys.executable, "-m", "fultos.cursor.overlay_process"]
         self.max_restarts = max_restarts
@@ -51,8 +47,6 @@ class OverlayClient:
         self._stopping = False
         self._restarts = 0
         self._last: tuple[float, float] = (0.0, 0.0)
-
-    # --- lifecycle --------------------------------------------------------
 
     async def start(self) -> bool:
         """Spawn the overlay and wait for `{"evt":"ready"}`. False = degraded."""
@@ -114,6 +108,9 @@ class OverlayClient:
                 self._ready.set()
             elif obj.get("evt") == "error":
                 log.warning(f"overlay error: {obj.get('msg')}")
+            elif obj.get("evt") == "stop_requested" and self.status_bar and not self._stopping:
+                if self._on_stop_requested is not None:
+                    self._on_stop_requested()
         if self._stopping or not self.enabled or not self._ready.is_set():
             return  # never came up: start() owns the failure; no restart loop
         if self._restarts < self.max_restarts:

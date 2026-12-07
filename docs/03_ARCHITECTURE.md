@@ -79,7 +79,10 @@ Windows has one hardware cursor. FultosAgent therefore uses a **visual overlay c
 1. `uia_driver.py` — pywinauto UI Automation: find element by name/role and `invoke()`/`set_value()`. Does NOT move the real mouse, works on background windows. Preferred when an element can be resolved.
 2. `postmsg_driver.py` — `PostMessage(WM_LBUTTONDOWN/UP, WM_CHAR)` to a window handle. Background-capable, but fails on many modern apps (Electron, games).
 3. `sendinput_driver.py` — real `SendInput`. Moves the real mouse; saves and restores the owner's cursor position; pauses if owner is active.
-Selection: `config/settings.yaml → input.mode: auto|uia|postmsg|real`. `auto` tries 1 → 2 → 3 per action. Every action first animates the overlay cursor to the target so the owner sees it regardless of driver.
+Selection is configured with `input.mode: auto|uia|postmsg|real`. Auto tries UIA,
+PostMessage, then SendInput. Auto skips posted keys for the foreground control
+and posted clicks and wheel events for Chromium. Every pointer action first
+animates the overlay cursor to the target.
 All coordinates are **physical pixels in virtual-desktop space**; call `SetProcessDpiAwareness(2)` at startup; `drivers/screen/monitors.py` converts per-monitor.
 
 ## 7. Agent loop strategy (speed)

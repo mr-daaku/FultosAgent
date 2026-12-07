@@ -9,6 +9,8 @@ sendinput "pauses if owner is active").
 
 from __future__ import annotations
 
+from contextvars import ContextVar
+from threading import Event
 from typing import Any
 
 from fultos.core.logger import get_logger
@@ -34,6 +36,27 @@ CHAINS: dict[str, tuple[str, ...]] = {
 #: actions that move the real mouse → owner may need to pause first
 MOVES_MOUSE = frozenset({"move", "click", "scroll"})
 KEYBOARD_ACTIONS = frozenset({"type_text", "press_key", "hotkey"})
+shutdown_event: ContextVar[Event | None] = ContextVar("input_shutdown_event", default=None)
+
+
+def window_at(x: int, y: int) -> int:
+    """Get the top-level window that receives mouse input at a screen point."""
+    import win32gui
+
+    hwnd = win32gui.WindowFromPoint((x, y))
+    return win32gui.GetAncestor(hwnd, 2) if hwnd else 0  # GA_ROOT
+
+
+def _chromium_pointer(action: str, coords: dict[str, Any]) -> bool:
+    if action not in {"click", "scroll"} or "x" not in coords or "y" not in coords:
+        return False
+    import win32gui
+
+    try:
+        hwnd = window_at(coords["x"], coords["y"])
+        return bool(hwnd and win32gui.GetClassName(hwnd).startswith("Chrome_WidgetWin_"))
+    except win32gui.error:
+        return False
 
 
 def chain_for(mode: str) -> tuple[str, ...]:
@@ -50,12 +73,16 @@ def perform(action: str, *, mode: str = "auto", pause: bool = False,
     the caller (tool) turns that into an owner-facing error message.
     """
     last: Exception | None = None
+    stopping = shutdown_event.get()
     foreground_keys = mode == "auto" and action in KEYBOARD_ACTIONS
+    skip_posted = foreground_keys or (mode == "auto" and _chromium_pointer(action, kwargs))
     for name in chain_for(mode):
-        if foreground_keys and name == "postmsg":
-            continue  # Posted keys can report success without reaching a modern focused control.
+        if skip_posted and name == "postmsg":
+            continue  # Posting can succeed even when the focused control ignores the input.
         if pause and name == "sendinput" and (foreground_keys or action in MOVES_MOUSE):
             user_activity.wait_until_idle()  # never fight the human (03 §6)
+        if stopping is not None and stopping.is_set():
+            raise InputError("Input cancelled during agent shutdown.")
         method = getattr(DRIVERS[name], action, None)
         if method is None:
             continue

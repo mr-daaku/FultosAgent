@@ -25,7 +25,9 @@ Covers everything the owner SEES or FEELS: the agent cursor, tray, Telegram conv
 - Label bubble (optional): small pill next to cursor showing current action ("clicking Save"). Toggle: `cursor.show_label`.
 - `cursor.speed` accepts `fast`, `normal`, and `human`. All speeds glide. Human uses a curved path.
 - A separate glass pill at the top shows the current task, agent state, Telegram connection,
-  and mic input state. **+** opens provider and model settings.
+  and mic input state. **+** opens provider and model settings. Drag the grip to place the
+  pill anywhere in a monitor's work area. The position is remembered on this PC.
+  **Stop** shuts down the agent and cancels active and queued work.
 - IMPORTANT TRUTH: Windows has ONE system cursor. The "second cursor" is a **visual overlay**; the real action is performed by an input driver (UIA invoke / PostMessage / SendInput). See `03_ARCHITECTURE.md §6`. The overlay always shows where the agent *intends* to act.
 
 ## 3. Tray icon

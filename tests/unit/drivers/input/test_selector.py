@@ -37,6 +37,7 @@ class FakeDriver(InputDriver):
 
 @pytest.fixture
 def chain(monkeypatch: pytest.MonkeyPatch) -> dict[str, FakeDriver]:
+    monkeypatch.setattr(selector, "window_at", lambda x, y: 0)
     drivers = {
         "uia": FakeDriver("uia", fail=True),
         "postmsg": FakeDriver("postmsg"),
@@ -76,6 +77,41 @@ def test_every_driver_refusing_raises_input_error(chain: dict[str, FakeDriver]) 
 
 def test_unknown_mode_falls_back_to_auto(chain: dict[str, FakeDriver]) -> None:
     assert selector.chain_for("banana") == selector.CHAINS["auto"]
+
+
+def test_auto_scroll_targets_chromium_with_real_input(
+    chain: dict[str, FakeDriver], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import win32gui
+
+    calls: list[tuple[int, int, int]] = []
+    monkeypatch.setattr(selector, "window_at", lambda x, y: 42)
+    monkeypatch.setattr(win32gui, "GetClassName", lambda hwnd: "Chrome_WidgetWin_1")
+
+    def scroll(x: int, y: int, amount: int) -> None:
+        calls.append((x, y, amount))
+
+    monkeypatch.setattr(chain["sendinput"], "scroll", scroll)
+    monkeypatch.setattr(chain["postmsg"], "scroll", scroll)
+    assert selector.perform("scroll", x=1, y=2, amount=3) == "sendinput"
+    assert selector.perform("scroll", mode="postmsg", x=1, y=2, amount=-3) == "postmsg"
+    assert calls == [(1, 2, 3), (1, 2, -3)]
+
+
+def test_shutdown_while_waiting_for_owner_suppresses_input(
+    chain: dict[str, FakeDriver], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from threading import Event
+
+    stopping = Event()
+    monkeypatch.setattr(selector.user_activity, "wait_until_idle", stopping.set)
+    token = selector.shutdown_event.set(stopping)
+    try:
+        with pytest.raises(InputError, match="shutdown"):
+            selector.perform("click", mode="real", pause=True, x=1, y=2)
+    finally:
+        selector.shutdown_event.reset(token)
+    assert not chain["sendinput"].calls
     assert selector.perform("click", mode="banana", x=1, y=2) == "postmsg"
 
 

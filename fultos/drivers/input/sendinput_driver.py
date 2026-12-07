@@ -152,7 +152,7 @@ class SendInputDriver(InputDriver):
         user_activity.save_cursor()
         notches = max(min(int(amount), 10), -10)  # ±10 notches per action
         _emit([_move_input(int(x), int(y)),
-               _button_input(MOUSEEVENTF_WHEEL, notches * WHEEL_DELTA)])
+               _button_input(MOUSEEVENTF_WHEEL, -notches * WHEEL_DELTA)])
 
     def drag(self, x0: int, y0: int, x1: int, y1: int, steps: int = 12) -> None:
         """Press-drag with interpolated moves — one coherent input stream."""

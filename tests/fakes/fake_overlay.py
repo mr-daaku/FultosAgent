@@ -27,6 +27,8 @@ def main() -> int:
             continue
         if cmd.get("cmd") == "quit":
             return 0
+        if cmd.get("cmd") == "status" and cmd.get("agent") == "test_stop_request":
+            emit({"evt": "stop_requested"})
         emit({"evt": "cmd", **cmd})
     return 0  # stdin EOF: client died → exit, no orphan (03 §4)
 

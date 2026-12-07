@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## v0.4.0 — 2026-12-07
+
+- Play the first available YouTube video in Edge and confirm that its timer advances.
+- Scroll Edge in either direction and verify page movement. Standalone play and scroll requests use one gated tool call with zero model calls.
+- Drag the status pill and keep its position across restarts. Stop cancels active and queued tasks and shuts down the agent.
+- Verified YouTube playback, wheel scrolling, pill placement, and shutdown live on Windows. All 504 tests, Ruff, and startup checks passed.
+
+2026-12-07 T1.12a — Added a draggable status pill and a Stop button. Windows
+restarted the pill at the saved position. Clicking Stop during a gated wait closed
+the process and overlay in 0.52 seconds and cancelled the active and queued tasks.
+
+2026-12-07 T1.11a — Added gated single-step YouTube playback and Edge scrolling.
+Windows playback advanced from 0 to 2 seconds. YouTube results scrolled down to
+12.7% and back to the top. Corrected native wheel direction.
+
 ## v0.3.0 — 2026-12-07
 
 - Plan multi-step requests and persist task progress. Verify results and recover within a bounded number of attempts.

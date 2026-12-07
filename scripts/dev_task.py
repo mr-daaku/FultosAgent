@@ -38,12 +38,18 @@ async def run(text: str) -> int:
     for kind in ("task.finished", "task.failed"):
         app.bus.subscribe(kind, finished)
     app.bus.subscribe("task.progress", progress)
+    stopping = asyncio.create_task(app.wait_for_stop())
     try:
         task_id = await app.manager.submit(text, channel="dev")
         print(f"task={task_id}", flush=True)
-        try:
-            await asyncio.wait_for(completed, app.settings.agent.max_task_seconds + 30)
-        except TimeoutError:
+        done, _ = await asyncio.wait(
+            (completed, stopping), timeout=app.settings.agent.max_task_seconds + 30,
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        if stopping in done:
+            print("Local agent stopped.")
+            return 1
+        if completed not in done:
             await app.manager.cancel(task_id)
             print("Local task timed out.")
             return 1
@@ -61,4 +67,6 @@ async def run(text: str) -> int:
         print(redact(row["summary"] or ""))
         return 0 if row["status"] == "done" else 1
     finally:
+        stopping.cancel()
+        await asyncio.gather(stopping, return_exceptions=True)
         await app.stop()

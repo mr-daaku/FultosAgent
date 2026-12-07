@@ -75,7 +75,10 @@ class ConfirmRequest(BaseModel):
 {"cmd":"state","value":"thinking|typing|idle|error"}
 {"cmd":"label","text":"Clicking Save"}
 {"cmd":"quit"}
-# overlay → core (stdout JSON lines): {"evt":"ready"} {"evt":"error","msg":"…"}
+# overlay → core (stdout JSON lines)
+{"evt":"ready"}
+{"evt":"error","msg":"…"}
+{"evt":"stop_requested"}                 # emitted by a click on the local Stop button
 ```
 
 ## 5. Telegram interface contract (`channels/telegram/`)

@@ -114,7 +114,7 @@ class PostMsgDriver(InputDriver):
         _post(hwnd, WM_MOUSEMOVE, 0, _lparam(cx, cy))
         notches = max(min(int(amount), 10), -10)
         # WM_MOUSEWHEEL: delta in HIWORD(wparam), SCREEN coords in lparam
-        _post(hwnd, WM_MOUSEWHEEL, ((notches * WHEEL_DELTA) & 0xFFFF) << 16,
+        _post(hwnd, WM_MOUSEWHEEL, ((-notches * WHEEL_DELTA) & 0xFFFF) << 16,
               _lparam(int(x), int(y)))
 
     def drag(self, x0: int, y0: int, x1: int, y1: int, steps: int = 12) -> None:

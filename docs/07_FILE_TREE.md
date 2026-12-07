@@ -81,7 +81,7 @@ FultosAgent/
 │   │   │               delete_file.py search_files.py zip_files.py
 │   │   ├── system/     volume.py brightness.py clipboard_get.py clipboard_set.py notify.py
 │   │   │               lock_screen.py power.py system_info.py
-│   │   ├── browser/    open_url.py web_search.py download_file.py
+│   │   ├── browser/    open_url.py web_search.py play_youtube.py scroll_page.py download_file.py
 │   │   ├── memory/     remember.py recall.py forget.py
 │   │   ├── schedule/   add_schedule.py list_schedules.py remove_schedule.py
 │   │   ├── desktop/    __init__.py _common.py snapshot.py find.py get.py click.py set_value.py
@@ -90,13 +90,14 @@ FultosAgent/
 │   ├── drivers/
 │   │   ├── input/      base.py uia_driver.py postmsg_driver.py sendinput_driver.py selector.py user_activity.py
 │   │   ├── screen/     capture.py monitors.py diff.py ocr_engine.py
-│   │   ├── windows/    win_api.py win_state.py uia_walk.py processes.py speech.py start_menu.py edge.py known_folders.py open_paths.py
+│   │   ├── windows/    win_api.py win_state.py uia_walk.py processes.py speech.py start_menu.py edge.py youtube.py known_folders.py open_paths.py
 │   │   ├── desktop/    __init__.py agent_desktop.py envelope.py refs.py
 │   │   └── shell/      powershell.py cmd.py
 │   ├── cursor/
 │   │   ├── overlay_client.py       # spawns/controls the overlay child process
 │   │   ├── overlay_process.py      # PySide6 transparent click-through window
-│   │   ├── status_pill.py          # desktop status and provider settings button
+│   │   ├── status_pill.py          # desktop status, provider settings and Stop
+│   │   ├── pill_position.py        # drag grip and local monitor position
 │   │   ├── provider_dialog.py      # edit profiles and select models by role
 │   │   ├── painter.py              # SVG load + state painting (02 §2)
 │   │   ├── animator.py             # easing, bezier, ripple
@@ -125,7 +126,8 @@ FultosAgent/
     ├── unit/           tools/<category>/test_<feature>.py, security/, brain/, storage/, channels/, drivers/, cursor/
     │                    brain/test_orientation.py  brain/test_planner.py  brain/test_verifier.py
     │                    brain/test_reflector.py  brain/test_playbooks.py  brain/test_simple_tasks.py
-    │                    tools/browser/test_edge.py
+    │                    tools/browser/test_edge.py test_play_youtube.py test_scroll_page.py
+    │                    drivers/windows/test_youtube.py cursor/test_status_pill.py
     │                    drivers/windows/test_open_paths.py
     │                    tools/windows/test_open_app_reuse.py
     │                    drivers/desktop/test_adapter.py
