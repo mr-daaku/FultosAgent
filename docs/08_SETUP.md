@@ -76,7 +76,16 @@ Allowed `task` values: `fast, reasoning, coding, vision, embedding, asr, tts`.
 
 ## 6. `config/settings.yaml` (defaults to create)
 ```yaml
-agent: {max_steps: 40, max_task_seconds: 600, max_parallel_tasks: 1, progress_mode: key_steps, quiet_hours: ""}
+agent:
+  max_steps: 40
+  max_task_seconds: 600
+  max_parallel_tasks: 1
+  quiet_hours: ""
+  progress_mode: plan
+  plan: {enabled: true, role: reasoning, max_steps_in_plan: 12, timeout_s: 25}
+  orient: {enabled: true}
+  verify: {enabled: true, poll_tries: 3, poll_ms: 400}
+  recover: {reflect_after_failures: 2, max_reflections_per_step: 2, max_replans: 3, ask_after_failures: 3}
 cursor: {enabled: true, svg_path: assets/cursor.svg, size_px: 48, hotspot: [24, 14], speed: normal, keep_visible: true, show_label: true}
 input: {mode: auto, pause_when_user_active: true, restore_cursor_position: true}
 screen: {max_image_edge: 1280, capture_format: png, share_with_models: false}
@@ -84,7 +93,31 @@ storage: {screenshot_retention_days: 7, db_path: data/fultos.db}
 security: {mode: normal, confirm_timeout_s: 120, kill_hotkey: "ctrl+alt+shift+k"}
 channels: {telegram: {enabled: true}, voice: {enabled: false}}
 api: {host: 127.0.0.1, port: 8765}
+desktop:
+  backend: auto
+  binary: ""
+  version_pin: ""
+  timeout_s: 20
+  snapshot_max_rows: 150
+  allow_headed: false
 ```
+
+### Optional desktop backend
+
+After the owner approves installation, run the following in the interactive Windows session.
+
+```powershell
+node --version
+npm install -g agent-desktop
+agent-desktop version
+agent-desktop status
+python main.py --check
+```
+
+Node.js LTS supplies npm. An existing native installation can be selected with
+`desktop.binary`. Keep `desktop.allow_headed` off for semantic controls.
+`auto` uses the native Fultos drivers until the backend passes the benchmark.
+See [doc 16](16_DESKTOP_BACKEND.md) for the Windows checks and fallback behavior.
 
 ## 7. First run
 ```powershell
@@ -145,3 +178,9 @@ apscheduler>=3.10
 | Telegram 409 Conflict | another instance polling; close old process |
 | Cursor offset on laptop | DPI scaling; make sure `SetProcessDpiAwareness(2)` runs before any GUI import |
 | Cannot control an app | app is elevated (run Fultos as admin) or protected (UAC prompt, secure desktop) |
+
+## 11. Local task checks
+
+Run `python scripts/dev_tool.py task "Downloads"` on the Windows desktop to use
+the same task worker, model routing, gate, tools, and overlay as Telegram. The
+CLI prints tool steps and the recorded outcome. It runs without Telegram polling.

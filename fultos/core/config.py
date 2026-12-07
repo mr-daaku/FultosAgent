@@ -24,6 +24,18 @@ from pydantic_settings import (
 )
 
 from fultos.core import providers
+from fultos.core.settings_types import (
+    AgentCfg,
+    ApiCfg,
+    ChannelsCfg,
+    DesktopCfg,
+    InputCfg,
+    ScreenCfg,
+    SecurityCfg,
+    StorageCfg,
+)
+from fultos.core.settings_types import ChannelCfg as ChannelCfg
+from fultos.core.settings_types import CursorCfg as CursorCfg
 from fultos.utils import paths
 
 
@@ -32,61 +44,6 @@ class ConfigError(RuntimeError):
 
 
 # --- settings.yaml sections (config/settings.yaml) ---------------------------
-
-class AgentCfg(BaseModel):
-    max_steps: int = 40
-    max_task_seconds: int = 600
-    max_parallel_tasks: int = 1
-    progress_mode: Literal["off", "key_steps", "every_step"] = "key_steps"
-    quiet_hours: str = ""
-
-
-class CursorCfg(BaseModel):
-    enabled: bool = True
-    svg_path: str = "assets/cursor.svg"
-    size_px: int = 48
-    hotspot: tuple[int, int] = (24, 14)
-    keep_visible: bool = True
-    speed: Literal["fast", "normal", "human"] = "normal"
-    show_label: bool = True
-
-
-class InputCfg(BaseModel):
-    mode: Literal["auto", "uia", "postmsg", "real"] = "auto"
-    pause_when_user_active: bool = True
-    restore_cursor_position: bool = True
-
-
-class ScreenCfg(BaseModel):
-    share_with_models: bool = False
-    max_image_edge: int = 1280
-    capture_format: Literal["png", "jpg"] = "png"
-
-
-class StorageCfg(BaseModel):
-    screenshot_retention_days: int = 7
-    db_path: str = "data/fultos.db"
-
-
-class SecurityCfg(BaseModel):
-    mode: Literal["strict", "normal", "trusted"] = "normal"
-    confirm_timeout_s: int = 120
-    kill_hotkey: str = "ctrl+alt+shift+k"
-
-
-class ChannelCfg(BaseModel):
-    enabled: bool = False
-
-
-class ChannelsCfg(BaseModel):
-    telegram: ChannelCfg = ChannelCfg()
-    voice: ChannelCfg = ChannelCfg()
-
-
-class ApiCfg(BaseModel):
-    host: str = "127.0.0.1"
-    port: int = 8765
-
 
 # --- settings source: YAML below .env/env -----------------------------------
 
@@ -111,6 +68,7 @@ class Settings(BaseSettings):
     storage: StorageCfg = StorageCfg()
     channels: ChannelsCfg = ChannelsCfg()
     api: ApiCfg = ApiCfg()
+    desktop: DesktopCfg = DesktopCfg()
     log_level: str = "INFO"
 
     @classmethod

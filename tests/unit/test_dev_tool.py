@@ -35,6 +35,21 @@ def test_help_runs_and_documents_smoke_flag() -> None:
     assert "--llm-smoke" in proc.stdout
 
 
+def test_task_command_passes_quoted_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts import dev_task
+
+    received = []
+
+    async def run(text: str) -> int:
+        received.append(text)
+        return 3
+
+    monkeypatch.setattr(dev_task, "run", run)
+    assert dev_tool.main(["task", "open Notepad then write hello"]) == 3
+    assert received == ["open Notepad then write hello"]
+    assert dev_tool.main(["task"]) == 2
+
+
 async def test_ping_reports_placeholder_without_network() -> None:
     entry = ModelEntry.model_validate({
         "name": "fast-main", "model_id": "<model id from provider>", "task": "fast",

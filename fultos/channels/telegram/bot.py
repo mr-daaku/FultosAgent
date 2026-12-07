@@ -9,18 +9,18 @@ tests subclass and collect instead of hitting Telegram (FakeTelegram, 14 §2).
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from telegram import BotCommand, Update
+from telegram import Update
 from telegram.constants import ChatAction
 from telegram.error import TelegramError
-from telegram.ext import Application, ContextTypes, ExtBot, MessageHandler, filters
+from telegram.ext import Application, ContextTypes, MessageHandler, filters
 
 from fultos.channels.base import Channel, OutboundEvent
 from fultos.channels.telegram import handlers as h
 from fultos.channels.telegram.formatter import outgoing
+from fultos.channels.telegram.polling import COMMANDS, PollingBot
 from fultos.core.config import ConfigError, require_env
 from fultos.core.event_bus import EventBus
 from fultos.core.logger import get_logger
@@ -35,35 +35,6 @@ BUS_EVENTS = (
     "task.failed",
     "ask_user.requested",
 )
-COMMANDS = [
-    BotCommand("start", "help"),
-    BotCommand("status", "current task + state"),
-    BotCommand("stop", "cancel the running task"),
-    BotCommand("screenshot", "save a screenshot on the PC"),
-    BotCommand("voice", "turn PC speech on or off"),
-    BotCommand("cursor", "show or hide the virtual cursor"),
-]
-
-
-class _PollingBot(ExtBot):
-    """Report the connection using the real update requests."""
-
-    __slots__ = ("_report",)
-
-    def __init__(self, token: str, report: Callable[[str], Awaitable[None]]) -> None:
-        super().__init__(token)
-        object.__setattr__(self, "_report", report)
-
-    async def get_updates(self, *args: Any, **kwargs: Any) -> tuple[Update, ...]:
-        try:
-            updates = await super().get_updates(*args, **kwargs)
-        except TelegramError:
-            await self._report("offline")
-            raise
-        await self._report("connected")
-        return updates
-
-
 class TelegramChannel(Channel):
     """Owner-only Telegram transport (11 §2). Inbound: dispatch → handlers.route."""
 
@@ -98,7 +69,7 @@ class TelegramChannel(Channel):
         log.info("telegram channel started" + (" (polling)" if polling else " (no polling)"))
 
     async def _start_polling(self, token: str) -> None:
-        bot = _PollingBot(token, self._report_connection)
+        bot = PollingBot(token, self._report_connection)
         self._app = Application.builder().bot(bot).build()
         self._app.add_handler(MessageHandler(filters.COMMAND, self._dispatch))
         self._app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self._dispatch))

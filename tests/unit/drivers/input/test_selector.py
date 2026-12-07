@@ -79,6 +79,12 @@ def test_unknown_mode_falls_back_to_auto(chain: dict[str, FakeDriver]) -> None:
     assert selector.perform("click", mode="banana", x=1, y=2) == "postmsg"
 
 
+def test_auto_keys_use_foreground_when_uia_cannot_type(chain: dict[str, FakeDriver]) -> None:
+    assert selector.perform("type_text", text="hello") == "sendinput"
+    assert selector.perform("hotkey", args=("ctrl", "s")) == "sendinput"
+    assert not chain["postmsg"].calls
+
+
 def test_pause_waits_only_before_the_real_mouse(
     chain: dict[str, FakeDriver], monkeypatch: pytest.MonkeyPatch
 ) -> None:

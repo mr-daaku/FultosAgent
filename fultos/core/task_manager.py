@@ -1,10 +1,4 @@
-"""core/task_manager.py — create/queue/run/cancel/pause tasks (03 §5, 06 §9).
-
-One worker, one active task (`agent.max_parallel_tasks=1` — one screen); extra
-submissions wait in an FIFO queue. `cancel`/`pause` act on the running task
-through its LoopGuard, or on a still-queued row directly. Every transition lands
-in the `tasks` table and on the event bus (task.created|finished|failed).
-"""
+"""Run desktop tasks on one FIFO worker and publish their state changes."""
 
 from __future__ import annotations
 
@@ -24,13 +18,10 @@ from fultos.storage.repositories import tasks_repo
 from fultos.tools.base import ToolContext
 
 log = get_logger("agent")
-#: (task_id, text, guard, ctx) -> outcome — agent_loop.run matches this shape.
 Runner = Callable[[str, str, LoopGuard, ToolContext], Awaitable[LoopOutcome]]
 
 
 class TaskManager:
-    """Task lifecycle + serial execution (03 §5 steps 3–7)."""
-
     def __init__(
         self,
         db: Database,
@@ -39,13 +30,13 @@ class TaskManager:
         bus: Any = None,
         llm: Any = None,
         registry: Any = None,
-        overlay: Any = None,
+        overlay: Any = None, desktop: Any = None,
         runner: Runner | None = None,
     ) -> None:
         self.db = db
         self.settings = settings
         self.bus = bus
-        self.overlay = overlay  # → ToolContext.cursor (overlay_client)
+        self.overlay, self.desktop = overlay, desktop
         self._llm = llm
         self._registry = registry
         self._runner = runner
@@ -54,8 +45,6 @@ class TaskManager:
         self._active_id: str | None = None
         self._active_guard: LoopGuard | None = None
         self._active_ctx: ToolContext | None = None
-
-    # --- lifecycle ----------------------------------------------------------
 
     def start(self) -> None:
         """Start the queue worker (idempotent)."""
@@ -74,8 +63,6 @@ class TaskManager:
             except asyncio.CancelledError:
                 pass
             self._worker = None
-
-    # --- API ---------------------------------------------------------------
 
     async def submit(self, text: str, *, channel: str, user_ref: str | None = None) -> str:
         """Queue a task; returns its id immediately (row status = queued)."""
@@ -113,12 +100,18 @@ class TaskManager:
     def active_task_id(self) -> str | None:
         return self._active_id
 
-    def deliver_answer(self, text: str) -> bool:
-        """Give the owner's reply to the parked meta.ask_user (T1.6 channel).
+    def plan_views(self) -> tuple[str, str]:
+        """Return the current redacted plan and its position for owner commands."""
+        ctx = self._active_ctx
+        state = ctx.extra.get("task_state") if ctx else None
+        if not state or not state.steps:
+            return "", ""
+        observed = ctx.extra.get("observation")
+        where = observed.summary() if observed else ""
+        return state.render(where=where), state.position()
 
-        Newest question wins; False when nothing is waiting (caller should treat
-        the text as a normal task instead).
-        """
+    def deliver_answer(self, text: str) -> bool:
+        """Give the owner's reply to the newest waiting question."""
         pending: dict[str, Any] = (
             self._active_ctx.extra.get("ask_user_pending") if self._active_ctx else None
         ) or {}
@@ -128,8 +121,6 @@ class TaskManager:
         from fultos.tools.meta import ask_user  # core → tools is downward (03 §3)
 
         return ask_user.resolve(pending, qid, text)
-
-    # --- internals ----------------------------------------------------------
 
     async def _work(self) -> None:
         while True:
@@ -164,8 +155,9 @@ class TaskManager:
             max_task_seconds=self.settings.agent.max_task_seconds,
         )
         self._active_id, self._active_guard = task_id, guard
-        ctx = ToolContext(task_id=task_id, settings=self.settings, db=self.db,
-                          bus=self.bus, cursor=self.overlay, log=log)
+        ctx = ToolContext(task_id=task_id, settings=self.settings, db=self.db, bus=self.bus,
+                          cursor=self.overlay, log=log, drivers=self.desktop,
+                          extra={"offline": row["channel"] == "dev"})
         self._active_ctx = ctx
         await tasks_repo.mark_started(self.db, task_id)
         await self._emit("task.started", task_id=task_id, title=str(row["input_text"]))

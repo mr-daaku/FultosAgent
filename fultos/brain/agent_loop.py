@@ -1,52 +1,27 @@
-"""brain/agent_loop.py — the observe→think→act loop, implemented from 06 §2.
-
-Per step: budget check → route+chat → gate → execute → append messages →
-screenshot after UI actions. Ends on `meta.done` (06 §2), a text-only reply,
-or a loop-guard stop (06 §7). Never raises: every failure = a `LoopOutcome`.
-"""
+"""Observe, plan, act through the gate, and verify the outcome."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
 
-from fultos.brain import context_builder
+from fultos.brain import context_builder, loop_steps, orientation, playbooks
 from fultos.brain.loop_guard import LoopGuard
+from fultos.brain.loop_outcome import LoopOutcome as LoopOutcome
+from fultos.brain.loop_outcome import finish as _finish
+from fultos.brain.loop_outcome import stopped as _stopped
+from fultos.brain.loop_outcome import token_count as _tokens
+from fultos.brain.loop_outcome import with_evidence
+from fultos.brain.loop_steps import attach_screenshot as _attach_screenshot
+from fultos.brain.loop_steps import emit_progress as _emit_progress  # noqa: F401
+from fultos.brain.loop_steps import needs_visual_check as needs_visual_check
+from fultos.brain.recovery import Recovery
+from fultos.brain.simple_tasks import direct_call
+from fultos.brain.verification_checks import Evidence
 from fultos.core.logger import get_logger
-from fultos.drivers.windows.edge import requested_url
-from fultos.drivers.windows.start_menu import requested_app
 from fultos.integrations.openai_compat import ToolCall
-from fultos.security import gate, permissions
 from fultos.tools.base import ToolContext, ToolResult
 
 log = get_logger("agent")
-
-#: tools after which a fresh screenshot is attached (06 §2: verify after UI changes)
-VISUAL_PREFIXES = (
-    "mouse.", "keyboard.", "ui.", "windows.ui_click", "windows.focus", "windows.minimize",
-    "windows.maximize", "windows.close", "windows.open_app", "windows.close_app",
-)
-
-#: guard stop reason → task status (everything else is a budget stop = failed)
-STOP_STATUS = {"cancelled": "cancelled", "paused": "paused"}
-
-
-@dataclass
-class LoopOutcome:
-    """What the channel reports back: status + owner-facing summary + usage."""
-
-    status: str       # done | failed | cancelled | paused
-    summary: str
-    steps: int = 0
-    stop_reason: str = ""
-    tokens_in: int = 0
-    tokens_out: int = 0
-
-
-def needs_visual_check(tool_names: list[str]) -> bool:
-    """True when this step changed the UI (06 §2: verify after UI changes)."""
-    return any(name.startswith(VISUAL_PREFIXES) for name in tool_names)
-
 
 async def run(
     task_text: str,
@@ -73,152 +48,134 @@ async def run(
         ctx.db = ctx.db or db
         ctx.log = ctx.log or log
     ctx.actor = actor
+    if stop := guard.check(0, tokens=_tokens(llm)):
+        return _stopped(stop, guard, 0, llm)
+    state = await loop_steps.init_state(ctx, task_text)
     mode = getattr(getattr(settings, "security", None), "mode", "normal")
-    url = requested_url(task_text)
-    target = requested_app(task_text) if url is None else None
-    if url or target:
-        if stop := guard.check(0, tokens=_tokens(llm)):
-            return _stopped(stop, guard, 0, llm)
-        if url:
-            call = ToolCall("open-page", "browser.open_url", {"url": url})
-            summary = f"Opened {url} in Microsoft Edge."
-        else:
-            call = ToolCall("open-app", "windows.open_app", {"app_path": target})
-            summary = f"Opened {target}."
-        result = await _execute_call(ctx, registry, mode, call, 1)
+    if direct := direct_call(task_text):
+        call, summary = direct
+        env = Evidence(ctx, registry, llm, await orientation.observe(ctx))
+        result, verdict = await loop_steps.checked_call(env, mode, state, call, 1)
+        if result.ok and verdict and verdict.status != "ok":
+            return _finish("failed", verdict.reason, 1, guard, llm)
         if result.ok:
+            if isinstance(result.data, dict) and result.data.get("reused"):
+                summary = f"Focused existing window: {result.data['window']}."
             return _finish("done", summary, 1, guard, llm)
-        return _finish("failed", result.error or f"Could not open {url or target}.", 1, guard, llm)
+        return _finish("failed", result.error or "Could not complete the action.", 1, guard, llm)
     messages = context_builder.build(task_text)
-    tools = registry.schemas(exclude=_disabled_tools())
+    hidden = loop_steps.disabled_tools(ctx, registry)
+    tools = registry.schemas(exclude=hidden)
+    draft = await loop_steps.prepare_plan(ctx, llm, state, tools)
+    if draft is not None and draft.kind == "chat":
+        return _finish("done", draft.reply, 0, guard, llm)
+    if not state.steps:
+        tools = registry.schemas(exclude=hidden | loop_steps.PLAN_TOOLS)
+    recover = getattr(settings.agent, "recover", None)
+    recovery = Recovery(recover) if recover else None
     image_pending = False
     steps = 0
+    depth: orientation.Depth = "light"
 
     for step in range(guard.max_steps):
         stop = guard.check(step, tokens=_tokens(llm))
         if stop:
-            return _stopped(stop, guard, steps, llm)
+            return _stopped(stop, guard, steps, llm, state)
         steps = step + 1
+        observed = await orientation.observe(ctx, depth)
+        ctx.extra["observation"] = observed
+        current = state.current()
+        env = Evidence(ctx, registry, llm, observed)
+        if recovery and current:
+            stalled = await recovery.review(env, state, guard, tools)
+            await loop_steps.save_state(ctx, state)
+            if stalled:
+                if await _ask_retry(env, mode, recovery, stalled, steps):
+                    guard.reset_progress()
+                    continue
+                summary = ctx.extra.get("last_denial", stalled + " Retry or stop here.")
+                return _finish("failed", summary, steps, guard, llm)
+        else:
+            guard.note_screen_hash(observed.screen_hash, current.id if current else None)
+        if stop := guard.check(step, tokens=_tokens(llm)):
+            return _stopped(stop, guard, steps, llm, state)
+        books = playbooks.retrieve(task_text, observed.apps) if state.steps else ()
+        block = state.render(where=observed.summary(), hints=books[0].label() if books else "")
+        notes = "\n\n".join(filter(None, (observed.ui_context(), playbooks.render(books))))
+        outgoing = context_builder.with_task_state(messages, block, notes)
         try:
             reply = await llm.chat(
-                messages, task_text=task_text, step=step, tools=tools,
+                outgoing, task_text=task_text, step=step, tools=tools,
                 failures=guard.failures, needs_image=image_pending,
+                role="fast" if recovery else None,
+                escalate=bool(recover and guard.failures >= recover.reflect_after_failures),
             )
         except Exception as exc:  # noqa: BLE001 — LLM failure = outcome, not crash
             log.error(f"step {step}: LLM failed: {type(exc).__name__}: {exc}")
             return _finish("failed", f"LLM error: {type(exc).__name__}: {exc}", steps, guard, llm)
         image_pending = False
-        if not reply.tool_calls:  # plain text = final answer (06 §2)
-            return _finish("done", reply.text or "(empty reply)", steps, guard, llm)
+        if not reply.tool_calls:
+            if recovery and (denial := ctx.extra.get("last_denial")):
+                return _finish("failed", denial, steps, guard, llm)
+            if not loop_steps.outstanding_checks(ctx):
+                summary = with_evidence(ctx, reply.text or "(empty reply)")
+                return _finish("done", summary, steps, guard, llm)
+            guard.note_call("final reply before verification", {})
+            messages.extend([context_builder.assistant_message(reply), {
+                "role": "user", "content": "Continue. The current plan check is outstanding.",
+            }])
+            continue
         messages.append(context_builder.assistant_message(reply))
 
         executed: list[str] = []
         done_summary: str | None = None
-        for call in reply.tool_calls:
-            guard.note_call(call.name, call.arguments)
-            result = await _execute_call(ctx, registry, mode, call, steps)
-            guard.note_result(result.ok)
-            messages.append(context_builder.tool_message(call, result))
-            executed.append(call.name)
+        for index, call in enumerate(reply.tool_calls):
+            if index and state.steps:
+                skipped = ToolResult(ok=False, error="Use one tool per planned step iteration.")
+                messages.append(context_builder.tool_message(call, skipped))
+                continue
+            guard.note_call(call.name, call.arguments,
+                            stop_on_repeat=not (recovery and state.current()))
+            result, verdict = await loop_steps.checked_call(env, mode, state, call, steps)
+            guard.note_result(result.ok and (verdict is None or verdict.status != "failed"))
+            if recovery:
+                recovery.record(state)
+            verification = verdict.render() if verdict else ""
+            messages.append(context_builder.tool_message(call, result, verification))
+            if result.ok:
+                executed.append(call.name)
+            if call.name == "meta.done" and recovery and (denial := ctx.extra.get("last_denial")):
+                return _finish("failed", denial, steps, guard, llm)
             if call.name == "meta.done" and result.ok:  # terminal tool (06 §2)
                 done_summary = str((result.data or {}).get("summary", ""))
                 break
 
         if done_summary is not None:
-            return _finish("done", done_summary, steps, guard, llm)
+            return _finish("done", with_evidence(ctx, done_summary), steps, guard, llm)
+        depth = "ui" if needs_visual_check(executed) else "light"
         screen = getattr(settings, "screen", None)
-        if getattr(screen, "share_with_models", False) and needs_visual_check(executed):
+        if getattr(screen, "share_with_models", False) and depth == "ui" and not observed.outline:
             image_pending = await _attach_screenshot(messages, settings, guard, llm)
 
     reason = guard.stop_reason or "step limit"
-    return _stopped(reason, guard, steps, llm)
+    return _stopped(reason, guard, steps, llm, state)
 
 
 # --- helpers ----------------------------------------------------------------
 
 
-async def _execute_call(
-    ctx: ToolContext, registry: Any, mode: str, call: ToolCall, step: int
-) -> ToolResult:
-    decision = await gate.check(
-        call.name, call.arguments, db=ctx.db, task_id=ctx.task_id,
-        actor=ctx.actor, registry=registry, mode=mode,
-    )
-    if not decision.allowed:
-        log.warning(f"gate denied {call.name}: {decision.reason}")
-        return ToolResult(ok=False, error=f"denied by security gate: {decision.reason}")
-    result = await registry.execute(call.name, call.arguments, ctx)
-    await _emit_progress(ctx, ctx.settings, step, call.name)
-    return result
-
-
-async def _emit_progress(
-    ctx: ToolContext, settings: Any, step: int, tool_name: str
-) -> None:
-    """Narrate a step (02 §4): `off` silent, `key_steps` UI tools, else all."""
-    if ctx.bus is None:
-        return
-    mode = getattr(getattr(settings, "agent", None), "progress_mode", "key_steps")
-    if mode == "off":
-        return
-    if mode == "key_steps" and not tool_name.startswith(VISUAL_PREFIXES):
-        return
-    await ctx.bus.emit("task.progress", task_id=ctx.task_id,
-                       step=step, tool=tool_name, msg=tool_name)
-
-
-def _tokens(llm: Any) -> int:
-    usage = getattr(llm, "usage", None)
-    return int(getattr(usage, "tokens_in", 0) + getattr(usage, "tokens_out", 0))
-
-
-def _disabled_tools() -> set[str]:
-    """Hidden tools are never exposed (10 §5); best-effort — gate still denies."""
-    try:
-        return set(permissions.load().disabled)
-    except Exception:  # noqa: BLE001 — missing permissions.yaml must not kill the loop
-        return set()
-
-
-def _finish(status: str, summary: str, steps: int, guard: LoopGuard, llm: Any) -> LoopOutcome:
-    usage = getattr(llm, "usage", None)
-    outcome = LoopOutcome(
-        status=status, summary=summary, steps=steps,
-        stop_reason=guard.stop_reason or "",
-        tokens_in=int(getattr(usage, "tokens_in", 0)),
-        tokens_out=int(getattr(usage, "tokens_out", 0)))
-    log.info(f"task {status} after {steps} step(s): {summary[:120]}")
-    return outcome
-
-
-def _stopped(reason: str, guard: LoopGuard, steps: int, llm: Any) -> LoopOutcome:
-    detail = guard.stop_detail
-    if reason in STOP_STATUS:
-        status, summary = STOP_STATUS[reason], detail or f"Task {reason}."
-    else:  # budget limit → stop, report, ask whether to continue (06 §7)
-        status = "failed"
-        summary = (f"Stopped: {reason} ({detail}). Report to the owner "
-                   "and ask whether to continue.")
-    log.warning(f"loop stopped at step {steps}: {reason} — {detail}")
-    return _finish(status, summary, steps, guard, llm)
-
-
-async def _attach_screenshot(
-    messages: list[dict[str, Any]], settings: Any, guard: LoopGuard, llm: Any
-) -> bool:
-    """Visual check for the next step (06 §2); False when skipped or failed.
-
-    Loop's own observation via drivers (03 §3: brain never calls a tool without
-    the gate), like `screenshot_message(ctx)` in 06 §2.
-    """
-    router = getattr(llm, "router", None)
-    if router is not None and hasattr(router, "has") and not router.has("vision"):
-        log.debug("visual check skipped: no vision role configured")
+async def _ask_retry(env: Evidence, mode: str, recovery: Recovery, summary: str, step: int) -> bool:
+    ctx = env.ctx
+    revise = ctx.extra.get("revise_plan")
+    if recovery.asked or ctx.bus is None or ctx.extra.get("offline") or not revise:
         return False
-    max_edge = getattr(getattr(settings, "screen", None), "max_image_edge", 1280)
-    path = await context_builder.attach_screenshot(messages, max_edge)
-    if path is None:
-        return False
-    guard.note_screenshot(path)  # identical screens 3× → no-progress stop
-    log.debug(f"visual check attached: {path}")
-    return True
+    recovery.asked = True
+    ctx.extra["recovery_stuck"] = True
+    call = ToolCall("recovery", "meta.ask_user", {
+        "question": summary, "reason": "stuck", "options": ["Retry differently", "Stop here"],
+    })
+    result = await loop_steps.execute_call(ctx, env.registry, mode, call, step)
+    answer = (result.data or {}).get("answer") or ""
+    return answer.strip().casefold() in {"retry", "retry differently", "1"} and (
+        await revise("Owner requested a different recovery approach.")
+    ).ok

@@ -1,10 +1,14 @@
-"""Open web pages with Windows' Microsoft Edge protocol."""
+"""Open web pages in the installed Microsoft Edge browser."""
 
 from __future__ import annotations
 
 import os
 import re
+import subprocess
+import winreg
 from urllib.parse import quote_plus, urlsplit
+
+from fultos.drivers.windows import start_menu, uia_walk, win_api
 
 _DOMAIN = re.compile(r"(?:[\w-]+\.)+[a-z]{2,}(?::\d+)?(?:[/#?]\S*)?", re.I)
 _OPEN = re.compile(
@@ -51,8 +55,35 @@ def requested_url(text: str) -> str | None:
 
 def open_url(value: str) -> str:
     url = normalize_url(value)
-    os.startfile(f"microsoft-edge:{url}")
+    if hwnd := _existing_page(url):
+        if win_api.foreground_window() != hwnd and not win_api.activate_window(hwnd):
+            raise OSError("The requested Edge page is open. Windows refused to focus it.")
+        return url
+    if executable := _executable():
+        subprocess.Popen([executable, url])  # noqa: S603 — fixed executable
+    else:
+        os.startfile(f"microsoft-edge:{url}")
     return url
+
+
+def _existing_page(url: str) -> int | None:
+    address = url.removeprefix("https://").removeprefix("http://").rstrip("/")
+    for hwnd, _ in start_menu.open_windows("Microsoft Edge"):
+        try:
+            if uia_walk.contains_text(hwnd, address, address_bar=True):
+                return hwnd
+        except (OSError, RuntimeError):
+            continue
+    return None
+
+
+def _executable() -> str | None:
+    key = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe"
+    try:
+        candidate = winreg.QueryValue(winreg.HKEY_LOCAL_MACHINE, key)
+    except OSError:
+        return None
+    return candidate if os.path.isabs(candidate) and os.path.isfile(candidate) else None
 
 
 def search_url(query: str, youtube: bool = False) -> str:

@@ -46,6 +46,7 @@ VK: dict[str, int] = {
     "left": 0x25, "right": 0x27, "ctrl": 0x11, "control": 0x11,
     "alt": 0x12, "shift": 0x10, "win": 0x5B, "cmd": 0x5B,
     "capslock": 0x14, "pause": 0x13, "printscreen": 0x2C,
+    "multiply": 0x6A, "add": 0x6B, "subtract": 0x6D, "divide": 0x6F,
     **{f"f{i}": 0x70 + i - 1 for i in range(1, 13)},
 }
 

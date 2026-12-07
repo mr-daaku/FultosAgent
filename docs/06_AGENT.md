@@ -2,6 +2,9 @@
 
 Folder: `fultos/brain/`. This doc defines how the agent thinks, picks models, remembers, and stays on track.
 
+For planning, orientation, verification, recovery, and playbooks, follow
+[17_AGENT_INTELLIGENCE.md](17_AGENT_INTELLIGENCE.md) wherever the two specs differ.
+
 ## 1. Files
 ```
 brain/

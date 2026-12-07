@@ -6,7 +6,6 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from fultos.tools.base import ToolContext
-from fultos.tools.browser import web_search
 from fultos.tools.windows import close_app as close_app_mod
 from fultos.tools.windows import open_app as open_mod
 from fultos.tools.windows import ui_click as ui_click_mod
@@ -18,28 +17,15 @@ async def test_open_explicit_path_preserves_startfile_support() -> None:
     launched: list[str] = []
     target = r"C:\Apps\example.exe"
     with patch.object(open_mod.os, "startfile",
-                      side_effect=lambda t: launched.append(t)):
+                      side_effect=lambda t: launched.append(t)), patch.object(
+                          open_mod.open_paths, "find", return_value=None,
+                      ):
         result = await open_mod.TOOL.run(
             open_mod.OpenAppParams(app_path=target),
             ToolContext(task_id="t"),
         )
     assert result.ok, result.error
     assert launched == [target] and result.data["launched"] == target
-
-
-async def test_browser_launches_and_youtube_searches_are_directed_to_edge() -> None:
-    with patch.object(open_mod.edge.os, "startfile") as launch:
-        result = await open_mod.TOOL.run(
-            open_mod.OpenAppParams(app_path="https://example.com/"), ToolContext(),
-        )
-        music = await web_search.TOOL.run(
-            web_search.SearchParams(query="lofi music", site="youtube"), ToolContext(),
-        )
-    assert result.ok and music.ok
-    assert [call.args[0] for call in launch.call_args_list] == [
-        "microsoft-edge:https://example.com/",
-        "microsoft-edge:https://www.youtube.com/results?search_query=lofi+music",
-    ]
 
 
 async def test_named_app_uses_visible_windows_ui_steps() -> None:
@@ -51,6 +37,7 @@ async def test_named_app_uses_visible_windows_ui_steps() -> None:
 
     menu = open_mod.start_menu
     with (
+        patch.object(menu, "open_windows", return_value=[]),
         patch.object(menu, "active_surface", side_effect=[None, 9, 9]),
         patch.object(menu, "start_button", return_value=(100, 200)),
         patch.object(menu, "search_box", return_value=(110, 210)),
@@ -70,8 +57,8 @@ async def test_named_app_uses_visible_windows_ui_steps() -> None:
 
 
 async def test_open_app_reports_launch_failure() -> None:
-    with patch.object(open_mod, "_open_from_start",
-                      side_effect=OSError("app not found in Start")):
+    with (patch.object(open_mod.start_menu, "open_windows", return_value=[]),
+          patch.object(open_mod, "_open_from_start", side_effect=OSError("missing app"))):
         result = await open_mod.TOOL.run(
             open_mod.OpenAppParams(app_path="missing_app"),
             ToolContext(task_id="t"),

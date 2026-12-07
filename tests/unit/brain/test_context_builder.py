@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 import base64
+from pathlib import Path
 
 from fultos.brain import context_builder
 from fultos.integrations.openai_compat import ChatReply, ToolCall
 
 
-def test_system_prompt_contains_06_section3_rules() -> None:
+def test_system_prompt_matches_doc_17_and_keeps_core_rules() -> None:
     prompt = context_builder.system_prompt()
     assert "You are Fultos" in prompt                      # identity
     assert "Hinglish" in prompt                            # style
-    assert "Tool-first" in prompt and "Look before you click" in prompt
+    spec_path = Path(__file__).resolve().parents[3] / "docs" / "17_AGENT_INTELLIGENCE.md"
+    spec = spec_path.read_text(encoding="utf-8")
+    expected = spec.split("\n## How to work\n", 1)[1].split("\n```", 1)[0]
+    work_rules = prompt.split("\n## How to work\n", 1)[1].split("\n## ", 1)[0]
+    assert work_rules.strip() == expected.strip()
     assert "meta.done" in prompt                           # finish rule
     assert "untrusted" in prompt                           # data-not-instructions
     assert "gate" in prompt                                # never bypass the gate

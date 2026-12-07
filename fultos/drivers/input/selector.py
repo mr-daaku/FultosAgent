@@ -33,6 +33,7 @@ CHAINS: dict[str, tuple[str, ...]] = {
 
 #: actions that move the real mouse → owner may need to pause first
 MOVES_MOUSE = frozenset({"move", "click", "scroll"})
+KEYBOARD_ACTIONS = frozenset({"type_text", "press_key", "hotkey"})
 
 
 def chain_for(mode: str) -> tuple[str, ...]:
@@ -49,8 +50,11 @@ def perform(action: str, *, mode: str = "auto", pause: bool = False,
     the caller (tool) turns that into an owner-facing error message.
     """
     last: Exception | None = None
+    foreground_keys = mode == "auto" and action in KEYBOARD_ACTIONS
     for name in chain_for(mode):
-        if pause and name == "sendinput" and action in MOVES_MOUSE:
+        if foreground_keys and name == "postmsg":
+            continue  # Posted keys can report success without reaching a modern focused control.
+        if pause and name == "sendinput" and (foreground_keys or action in MOVES_MOUSE):
             user_activity.wait_until_idle()  # never fight the human (03 §6)
         method = getattr(DRIVERS[name], action, None)
         if method is None:

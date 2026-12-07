@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -23,13 +23,16 @@ MAX_TIMEOUT_S = 600
 class AskUserParams(BaseModel):
     question: str = Field(..., min_length=1, max_length=2000, description="What to ask the owner")
     timeout_s: int = Field(DEFAULT_TIMEOUT_S, gt=0, le=MAX_TIMEOUT_S, description="Max wait")
+    reason: Literal["essential", "irreversible", "stuck"] | None = None
+    options: list[str] = Field(default_factory=list, max_length=3)
 
 
 class AskUser(Tool[AskUserParams]):
     name = "meta.ask_user"
     description = (
         "Ask the owner a question and wait for their Telegram answer. "
-        "Use when stuck (after 3 failed steps, 06 §2) or when a choice is theirs."
+        "Only for essential missing details, irreversible decisions, or after recovery stalls. "
+        "Give two or three concrete options, with what you already tried."
     )
     risk = Risk.LOW
     Params = AskUserParams
@@ -45,9 +48,10 @@ class AskUser(Tool[AskUserParams]):
         pending[qid] = future
         try:
             if ctx.bus is not None:
+                choices = "".join(f"\n{i}. {option}" for i, option in enumerate(args.options, 1))
                 await ctx.bus.emit(
                     "ask_user.requested", task_id=ctx.task_id,
-                    id=qid, question=args.question,
+                    id=qid, question=args.question + choices,
                 )
             try:
                 answer = await asyncio.wait_for(future, timeout=args.timeout_s)

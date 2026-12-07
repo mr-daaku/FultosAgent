@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from fultos.drivers.input import selector
 from fultos.drivers.input.base import InputError
-from fultos.drivers.windows import edge, start_menu
+from fultos.drivers.windows import edge, open_paths, start_menu, win_api, win_state
 from fultos.tools.base import (
     Risk,
     Tool,
@@ -39,7 +39,7 @@ class OpenAppParams(BaseModel):
 class OpenApp(Tool[OpenAppParams]):
     name = "windows.open_app"
     description = (
-        "Open a named app from Start with visible clicks, then verify its window. "
+        "Focus a matching open app or use Start with visible clicks when it is closed. "
         "Use app names like 'Visual Studio Code' and 'Notepad' for desktop actions. "
         "An explicitly requested full path, document, or URL can also be opened."
     )
@@ -56,12 +56,22 @@ class OpenApp(Tool[OpenAppParams]):
                 await asyncio.to_thread(edge.open_url, target)
                 return ToolResult(ok=True, data={"launched": target, "via": "Microsoft Edge"})
             if explicit:
+                is_folder = os.path.isdir(target)
+                if not extra and (existing := await asyncio.to_thread(
+                    open_paths.find, target, folder=is_folder,
+                )):
+                    return await _reuse(ctx, target, existing)
                 show_intent(ctx)
                 await asyncio.to_thread(_launch, target, extra)
-                return ToolResult(ok=True, data={"launched": target, "args": extra})
+                data = {"launched": target, "args": extra}
+                if is_folder:
+                    data["folder"] = os.path.basename(os.path.normpath(target))
+                return ToolResult(ok=True, data=data)
             if extra:
                 raise ValueError("args only apply to an explicit existing file")
             target = start_menu.app_name(target)
+            if windows := await asyncio.to_thread(start_menu.open_windows, target):
+                return await _reuse(ctx, target, windows[0])
             title = await _open_from_start(ctx, target)
         except OSError as exc:
             return ToolResult(ok=False,
@@ -73,6 +83,19 @@ class OpenApp(Tool[OpenAppParams]):
         return ToolResult(
             ok=True, data={"launched": target, "window": title, "via": "Windows Start"}
         )
+
+
+async def _reuse(ctx: ToolContext, target: str, existing: tuple[int, str]) -> ToolResult:
+    hwnd, title = existing
+    if point := win_state.overlay_target(hwnd):
+        show_intent(ctx, *point)
+    if win_api.foreground_window() != hwnd and not await asyncio.to_thread(
+        win_api.activate_window, hwnd,
+    ):
+        return ToolResult(ok=False, error=f"{target} is open. Windows refused to focus it.")
+    if ctx.log:
+        ctx.log.info(f"windows.open_app reused existing hwnd={hwnd}")
+    return ToolResult(ok=True, data={"window": title, "hwnd": hwnd, "reused": True})
 
 
 async def _wait_for(find: Callable[[], T | None], seconds: float) -> T | None:

@@ -68,10 +68,17 @@ class LLMClient:
         failures: int = 0,
         needs_image: bool = False,
         on_delta: Callable[[str], None] | None = None,
+        role: str | None = None,
+        temperature: float | None = None,
+        budget_s: float | None = None,
+        preferred_model: str = "",
+        json_mode: bool = False,
+        escalate: bool = False,
     ) -> ChatReply:
         """Route → try primary → fail over `fallbacks` → raise LLMError if all fail."""
-        primary = self.router.pick(
-            task_text, step, failures=failures, needs_image=needs_image
+        primary = self.router.get(preferred_model) or self.router.pick(
+            task_text, step, failures=failures, needs_image=needs_image,
+            role=role, escalate=escalate,
         )
         if primary is None:
             raise LLMError("models.json has no usable entries — run main.py --check")
@@ -81,18 +88,30 @@ class LLMClient:
             if not chain:
                 raise LLMError("No configured Vision model accepts images.")
         errors: list[str] = []
-        for entry in chain:
+        clock = asyncio.get_running_loop().time
+        deadline = clock() + budget_s if budget_s is not None else None
+        for index, entry in enumerate(chain):
             if entry.is_placeholder:
                 errors.append(f"{entry.name}: model_id is still a placeholder")
                 log.warning(f"skip '{entry.name}': placeholder model_id in models.json")
                 continue
             try:
-                reply = await self.client_for(entry).chat(messages, tools, on_delta=on_delta)
+                # A slow primary must leave time for the configured fallbacks.
+                weights = [1 if model.task == primary.task else 2 for model in chain[index:]]
+                allowance = None if deadline is None else (deadline - clock()) * weights[0] / sum(
+                    weights
+                )
+                async with asyncio.timeout(allowance):
+                    reply = await self.client_for(entry).chat(
+                        messages, tools, on_delta=on_delta, temperature=temperature,
+                        json_mode=json_mode,
+                    )
             except Exception as exc:  # noqa: BLE001 — fail over, then report all errors
                 errors.append(redact(f"{entry.name}: {type(exc).__name__}: {exc}"))
                 log.warning(f"{entry.name} failed → next in chain: {errors[-1]}")
                 continue
             self._record(entry, reply, step)
+            reply.route = entry.name
             return reply
         raise LLMError("all models failed — " + " | ".join(errors))
 

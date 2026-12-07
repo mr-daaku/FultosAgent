@@ -1,0 +1,14 @@
+input: Remove the missing scratch file with PowerShell
+intelligence: true
+fake_llm:
+  - tool: shell.run_command
+    args: {command: 'Remove-Item -LiteralPath fultos-missing-scratch.txt'}
+  - tool: shell.run_command
+    args: {command: 'Remove-Item -LiteralPath fultos-missing-scratch.txt'}
+  - tool: meta.done
+    args: {summary: Removed.}
+expect:
+  tool_sequence: [meta.done]
+  final_contains: denied by security gate
+  status: failed
+  max_steps: 3

@@ -1,5 +1,36 @@
 # CHANGELOG
 
+## v0.3.0 — 2026-12-07
+
+- Plan multi-step requests and persist task progress. Verify results and recover within a bounded number of attempts.
+- Track task progress in the Telegram checklist and inspect the active plan with `/plan` and `/status`.
+- Discover the optional agent-desktop backend, read accessibility controls, and keep native tools available as a fallback.
+- Reuse matching open app windows and Explorer folders. Live Windows checks confirmed reuse for VS Code and Notepad.
+- Windows checks verified Downloads, a YouTube results title in Edge, and the gate's refusal to delete a scratch file.
+- Verified accessibility bounds with agent-desktop 1.4.0 in an isolated private state directory. 474 tests and Ruff passed.
+
+2026-12-07 — Reuse open app and folder windows. Live VS Code and repeated Notepad opens reused existing handles. Verified agent-desktop 1.4.0 window and element bounds, and adapted the read-only commands to its JSON protocol.
+
+2026-12-07 D2 — Added the four read-only desktop tools, private-value filtering, and runtime tool visibility. All 467 Windows tests and Ruff passed. Startup checks passed with the fake binary and with native fallback.
+
+2026-12-07 D1 — Added desktop CLI discovery, JSON envelopes, ref tracking, and startup checks. 26 tests passed. Windows startup reported SKIP without the binary and OK with the fake subprocess.
+
+2026-12-07 I8 (partial) — Added the local task runner and plan scenarios. Confirmed Downloads, an Edge YouTube results title, and gate denial on Windows. Notepad saving, Calculator display readback, and process-loss acceptance remain open.
+
+2026-12-07 I7 — Added ten unverified desktop playbooks and bounded retrieval for planning and execution. 83 targeted tests passed. Windows selected the Notepad and Save As procedures for the smoke prompt.
+
+2026-12-07 I6 — Rewrote the executor rules, added Telegram plan progress, `/plan`, `/status` step information, and verified outcome text. 123 targeted tests passed and Windows startup checks discovered `/plan`.
+
+2026-12-07 I5 — Added recovery from repeated failures, model escalation, owner-question policy, and denied-call deduplication. 132 targeted tests passed. The live reflector proposed `windows.list_windows` for a failed foreground lookup.
+
+2026-12-07 I4 — Added objective checks, bounded polling, executor verdicts, and verified step advancement. 137 targeted tests passed. Live verification confirmed the foreground title and scratch-file contents.
+
+2026-12-07 I3 — Added the planner, JSON repair, and gated progress and replan tools. 68 targeted tests passed. The configured fallback produced a four-step Calculator plan live.
+
+2026-12-07 I2 — Added Windows orientation and rebuilt the task-state block each step. The loop guard reuses the local screen hash. 40 targeted tests passed and the live UIA smoke returned 3 rows.
+
+2026-12-07 I1 — TaskState rendering and serialization, atomic migration 002 and plan storage. 34 targeted tests passed and the live database reached schema v2.
+
 ## v0.2.2 · 2026-12-07
 
 - Added the desktop status pill and provider settings with separate model defaults for Fast, Reasoning, Coding, and Vision.

@@ -46,6 +46,9 @@ class LoopGuard:
         self.failures = 0  # consecutive tool failures (router: >= 2 → reasoning)
         self._calls: Counter[str] = Counter()
         self._shots: Counter[str] = Counter()
+        self._screen_key: tuple[str, int | None] | None = None
+        self.same_screen_steps = 0
+        self.repeated_calls = 0
         self._stop: tuple[str, str] | None = None  # (reason, detail)
 
     # --- the loop's per-step gate ------------------------------------------
@@ -77,11 +80,12 @@ class LoopGuard:
 
     # --- observations -------------------------------------------------------
 
-    def note_call(self, name: str, args: dict[str, Any]) -> None:
+    def note_call(self, name: str, args: dict[str, Any], *, stop_on_repeat: bool = True) -> None:
         """Track identical (name, args) calls; 3 repeats = stuck loop (06 §7)."""
         key = f"{name}:{json.dumps(args, sort_keys=True, default=str)}"
         self._calls[key] += 1
-        if self._calls[key] >= self.max_repeat:
+        self.repeated_calls = self._calls[key]
+        if stop_on_repeat and self.repeated_calls >= self.max_repeat:
             self._set("repeated call", f"{name} ran {self._calls[key]}x with same args")
 
     def note_screenshot(self, path: str) -> None:
@@ -97,6 +101,21 @@ class LoopGuard:
     def note_result(self, ok: bool) -> None:
         """Consecutive tool failures: 06 §4 recovery routing uses failures >= 2."""
         self.failures = 0 if ok else self.failures + 1
+
+    def note_screen_hash(self, digest: str | None, step_id: int | None) -> None:
+        """Track consecutive observations of the same plan step and screen."""
+        key = (digest, step_id) if digest is not None else None
+        self.same_screen_steps = (
+            self.same_screen_steps + 1 if key and key == self._screen_key else int(key is not None)
+        )
+        self._screen_key = key
+
+    def reset_progress(self) -> None:
+        """Start tracking patterns again after an approach or plan step changes."""
+        self._calls.clear()
+        self.repeated_calls = 0
+        self.same_screen_steps = 0
+        self._screen_key = None
 
     # --- owner controls -----------------------------------------------------
 

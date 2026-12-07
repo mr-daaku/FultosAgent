@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -10,6 +12,7 @@ from fultos.brain.llm_client import LLMClient
 from fultos.brain.model_router import ModelRouter
 from fultos.core.config import ModelEntry
 from fultos.core.errors import LLMError
+from fultos.integrations.openai_compat import ChatReply
 from tests.fakes.fake_llm import FakeNIM, completion_body
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -111,6 +114,43 @@ async def test_tools_are_forwarded_to_the_provider() -> None:
         assert fake.requests[0]["body"]["tools"][0]["function"]["name"] == "meta__done"
     finally:
         fake.close()
+
+
+async def test_explicit_planning_role_and_temperature_reach_provider() -> None:
+    fake = FakeNIM()
+    try:
+        fake.responses.append({"status": 200, "body": completion_body()})
+        client = LLMClient(ModelRouter([
+            make("fast-main", fake.base_url, model_id="provider/fast"),
+            make("reasoning-main", fake.base_url, task="reasoning", model_id="provider/reasoner"),
+        ]))
+        await client.chat(MESSAGES, role="reasoning", temperature=0.2, json_mode=True)
+        assert fake.requests[0]["body"]["model"] == "provider/reasoner"
+        assert fake.requests[0]["body"]["temperature"] == 0.2
+        assert fake.requests[0]["body"]["response_format"] == {"type": "json_object"}
+        await client.close()
+    finally:
+        fake.close()
+
+
+async def test_time_budget_keeps_a_slow_primary_from_starving_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def slow(*args: object, **kwargs: object) -> ChatReply:
+        await asyncio.Event().wait()
+        raise AssertionError("primary should time out")
+
+    async def fallback(*args: object, **kwargs: object) -> ChatReply:
+        return ChatReply(text="fallback")
+
+    client = LLMClient(ModelRouter([
+        make("primary", "https://primary.invalid/v1", fallbacks=["backup"]),
+        make("backup", "https://backup.invalid/v1"),
+    ]))
+    monkeypatch.setattr(client, "client_for", lambda entry: SimpleNamespace(
+        chat=slow if entry.name == "primary" else fallback,
+    ))
+    assert (await client.chat(MESSAGES, budget_s=0.4)).text == "fallback"
 
 
 async def test_router_without_models_raises_clear_llmerror() -> None:

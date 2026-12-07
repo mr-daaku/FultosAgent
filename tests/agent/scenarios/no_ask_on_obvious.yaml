@@ -1,0 +1,12 @@
+input: List my windows and report them
+intelligence: true
+fake_llm:
+  - tool: meta.ask_user
+    args: {question: 'Should I list the windows?', reason: essential, options: [List, Stop]}
+  - tool: windows.list_windows
+  - tool: meta.done
+    args: {summary: Listed the windows.}
+expect:
+  tool_sequence: [windows.list_windows, meta.done]
+  final_contains: Listed the windows
+  max_steps: 3

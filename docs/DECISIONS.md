@@ -1,5 +1,7 @@
 # DECISIONS
 
+2026-12-07 I1 — The state block uses a conservative 700 UTF-8 byte cap to stay inside the token budget without a new tokenizer dependency. SQLite triggers update task counters in the same write as plan state.
+
 Record ambiguous-spec decisions here: date — decision — reason.
 
 2026-12-04 — T0.1 re-run although ticked in `09_PROJECT_IMPLEMENTATION.md` and claimed in
@@ -98,3 +100,58 @@ gained positional `args=` because `hotkey(*keys)` cannot be kwargs.
 (7) Overlay lifecycle: FultosApp now starts/stops OverlayClient when
 `cursor.enabled` (03 §4) and passes it to TaskManager → ToolContext.cursor;
 `--check overlay` is a real check now (imports + owner svg) instead of SKIP.
+
+2026-12-07 I2 — Orientation initializes UI Automation in a worker thread and hashes
+32×18 grayscale pixels in memory. The loop puts a fresh state block in each outgoing
+request. The compact UI outline contains roles and redacted names only.
+
+2026-12-07 I3 — The 25-second planning budget is shared by model fallbacks and JSON
+repair. Providers that accept JSON mode return a structured object. On the local
+configuration both reasoning entries timed out, then `fast-main` returned a valid plan.
+
+2026-12-07 I4 — The verifier checks file and clipboard reads through the same gate as
+executor tools. An open Save As dialog is intermediate progress on a file check.
+Incomplete objective checks keep the task open, and screen sharing controls vision checks.
+
+2026-12-07 I5 — Recovery tracks attempts and unchanged screens per active step. It
+can suggest skipping optional work. Objective checks remain required. The loop
+remembers denied argument sets for the task and reports an unresolved denial.
+
+2026-12-07 I8 — Use the Windows known-folder API for standalone Downloads requests,
+then verify the visible Explorer title. Edge uses its registered executable when
+available. Auto keyboard input uses the real focused control after UIA declines.
+Posted keys could report success on Windows without reaching modern app controls.
+
+The PC run logged `Explorer title is "Downloads"`, `YouTube search results title
+is visible in Microsoft Edge`, and one T1.10 gate denial with its scratch file
+intact. The Notepad editor displayed `hello` but the Save As check reported a
+missing file. The Calculator run stopped before reading `84`. The process loss
+run reused a Notepad instance, so the test could not terminate a test-owned
+process. The missing-window recovery path is covered by a test. All playbooks
+retain their unverified labels pending successful use of the complete procedures.
+
+2026-12-07 D1 — Resolve the npm shim to its package entry point and invoke Node
+directly. A command shell cannot safely forward arbitrary ref and text arguments.
+The security log records the selected entry point fingerprint as colon-separated
+SHA-256 bytes. Auto mode keeps native tools selected until the benchmark passes.
+
+2026-12-07 D2 — A task only advertises desktop tools when the probed backend is
+available. With screen sharing off, accessibility rows expose only the role,
+redacted name, and ref. Ref caches stay per task. After a retryable stale-ref
+error, the model receives the refreshed snapshot and chooses a new ref.
+
+2026-12-07 D3 discovery — Installed agent-desktop 1.4.0 on Windows. Its default
+output is a JSON envelope with `version: "2.7"`. Window IDs use `w-<hwnd>`.
+`snapshot --include-bounds` returns a nested `data.tree`. Element and window
+`bounds` contain `x`, `y`, `width`, and `height`. Find results use `ref_id`.
+An isolated state directory restricted to the current user, SYSTEM, and
+Administrators allowed the live read. The default state path returned
+`PERM_DENIED` from its private-file ACL check. The read-only wrapper accepts
+the nested tree, its `ref_id` values, and native window IDs. `get` and `wait`
+still need a successful live check against the installed binary.
+
+2026-12-07 Window reuse — The open tool matches named apps by executable identity
+and Explorer folders by their exact path. It focuses a matching window. The
+registered Edge executable opens new destinations in the running browser, and
+a matching visible page is reused. Live VS Code and a second Notepad request
+both reported `Focused existing window`.

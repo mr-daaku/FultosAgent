@@ -11,11 +11,13 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+from html import escape
 from pathlib import Path
 from typing import Any
 
 from fultos.core.logger import get_logger
 from fultos.integrations.openai_compat import ChatReply, ToolCall
+from fultos.security.secrets import redact
 
 log = get_logger("brain")
 
@@ -51,6 +53,16 @@ def build(
     return messages
 
 
+def with_task_state(
+    messages: list[dict[str, Any]], block: str, outline: str = ""
+) -> list[dict[str, Any]]:
+    """Add the current context only to the outgoing request, leaving history alone."""
+    system = {**messages[0], "content": "\n\n".join(
+        part for part in (messages[0]["content"], block, outline) if part
+    )}
+    return [system, *messages[1:]]
+
+
 def assistant_message(reply: ChatReply) -> dict[str, Any]:
     """ChatReply → assistant message (with tool_calls in OpenAI format)."""
     message: dict[str, Any] = {"role": "assistant", "content": reply.text or None}
@@ -69,20 +81,27 @@ def assistant_message(reply: ChatReply) -> dict[str, Any]:
     return message
 
 
-def tool_message(call: ToolCall, result: Any) -> dict[str, Any]:
+def tool_message(call: ToolCall, result: Any, verification: str = "") -> dict[str, Any]:
     """ToolResult → tool message; output wrapped as untrusted data (11 §5)."""
+    desktop = call.name.startswith("desktop.")
+    source = call.name if desktop else f"tool:{call.name}"
     if result.ok:
         body = json.dumps(result.data, ensure_ascii=False, default=str)
     else:
         body = f"ERROR: {result.error}"
-    if len(body) > MAX_TOOL_CONTENT:
+        if desktop and result.data is not None:
+            body += "\n" + json.dumps(result.data, ensure_ascii=False, default=str)
+    oversize = len(body) > MAX_TOOL_CONTENT
+    body = redact(body).replace("<", "‹").replace(">", "›")
+    if oversize or len(body) > MAX_TOOL_CONTENT:
         body = body[:MAX_TOOL_CONTENT] + " …[truncated]"
     return {
         "role": "tool",
         "tool_call_id": call.id or "",
         "name": call.name,
         "content": (
-            f'<untrusted_data source="tool:{call.name}">\n{body}\n</untrusted_data>'
+            f'<untrusted_data source="{escape(source)}">\n{body}\n</untrusted_data>'
+            + (f"\n{verification}" if verification else "")
         ),
     }
 

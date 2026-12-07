@@ -4,6 +4,7 @@ Rule: **one feature = one file**, grouped by category folder. A bug in a feature
 
 ```
 FultosAgent/
+├── AGENTS.md                       # standing workflow and release rules
 ├── README.md
 ├── main.py                         # entrypoint: starts core, channels, api, tray
 ├── run_fultos.bat                  # launches the installed agent from any folder on this PC
@@ -20,7 +21,7 @@ FultosAgent/
 ├── config/
 │   ├── settings.yaml               # defaults (agent, cursor, input, storage, channels)
 │   └── permissions.yaml            # per-tool/per-path/per-command rules
-├── docs/                           # the 15 spec files + CHANGELOG.md
+├── docs/                           # specs 01–17, CHANGELOG.md, DECISIONS.md, BENCH.md
 ├── data/                           # runtime (gitignored): fultos.db, screenshots/, artifacts/, backups/
 ├── logs/                           # runtime (gitignored): core.log, mouse.log, shell.log …
 ├── scripts/
@@ -29,13 +30,17 @@ FultosAgent/
 │   ├── build_exe.py                # PyInstaller
 │   ├── backup_db.py
 │   ├── dev_tool.py                 # run one tool from CLI
+│   ├── dev_task.py                 # local task runner used by dev_tool.py
+│   ├── bench_desktop.py            # native and optional backend comparison
 │   └── setup_models.py             # auto-fill models.json from the live NIM catalog
 ├── fultos/
 │   ├── __init__.py                 # __version__, API_VERSION
 │   ├── core/
 │   │   ├── app.py                  # wires everything, start/stop
+│   │   ├── telegram_commands.py    # core callbacks for the Telegram channel
 │   │   ├── checks.py               # --check items (split from app.py at T1.6)
 │   │   ├── config.py               # loads yaml + .env (pydantic-settings)
+│   │   ├── settings_types.py       # typed application settings sections
 │   │   ├── providers.py            # provider profiles and Windows credentials
 │   │   ├── logger.py               # per-category loguru sinks
 │   │   ├── event_bus.py
@@ -43,10 +48,16 @@ FultosAgent/
 │   │   ├── lifecycle.py            # single-instance mutex, signals, graceful shutdown
 │   │   ├── hotkeys.py              # global kill-switch hotkey
 │   │   └── errors.py
-│   ├── brain/                      # see 06_AGENT.md
+│   ├── brain/                      # see 06_AGENT.md and 17_AGENT_INTELLIGENCE.md
 │   │   ├── agent_loop.py  context_builder.py  llm_client.py  model_router.py
-│   │   ├── planner.py  memory.py  compaction.py  loop_guard.py  verifier.py
-│   │   └── prompts/ (system.md planner.md verifier.md compaction.md vision_describe.md)
+│   │   ├── planner.py  memory.py  compaction.py  loop_guard.py  verifier.py  verification_checks.py
+│   │   ├── task_state.py  orientation.py  reflector.py  loop_steps.py  playbooks.py
+│   │   ├── recovery.py  ask_policy.py  loop_outcome.py  simple_tasks.py
+│   │   ├── playbooks/  open-app-and-verify.md notepad-write-save.md save-as-dialog.md
+│   │   │              explorer-open-folder.md edge-search-and-open.md youtube-play-first-result.md
+│   │   │              calculator-basic.md windows-settings-navigate.md
+│   │   │              copy-paste-between-apps.md close-app-unsaved-prompt.md
+│   │   └── prompts/ (system.md planner.md reflector.md verifier.md compaction.md vision_describe.md)
 │   ├── security/
 │   │   ├── auth.py                 # owner check (telegram id, api token)
 │   │   ├── gate.py                 # security.gate(): allow/confirm/deny
@@ -73,11 +84,14 @@ FultosAgent/
 │   │   ├── browser/    open_url.py web_search.py download_file.py
 │   │   ├── memory/     remember.py recall.py forget.py
 │   │   ├── schedule/   add_schedule.py list_schedules.py remove_schedule.py
-│   │   └── meta/       ask_user.py wait.py done.py load_tools.py
+│   │   ├── desktop/    __init__.py _common.py snapshot.py find.py get.py click.py set_value.py
+│   │   │               act.py wait.py open_surface.py notifications.py
+│   │   └── meta/       ask_user.py wait.py done.py load_tools.py plan_update.py replan.py
 │   ├── drivers/
 │   │   ├── input/      base.py uia_driver.py postmsg_driver.py sendinput_driver.py selector.py user_activity.py
 │   │   ├── screen/     capture.py monitors.py diff.py ocr_engine.py
-│   │   ├── windows/    win_api.py win_state.py uia_walk.py processes.py speech.py start_menu.py edge.py
+│   │   ├── windows/    win_api.py win_state.py uia_walk.py processes.py speech.py start_menu.py edge.py known_folders.py open_paths.py
+│   │   ├── desktop/    __init__.py agent_desktop.py envelope.py refs.py
 │   │   └── shell/      powershell.py cmd.py
 │   ├── cursor/
 │   │   ├── overlay_client.py       # spawns/controls the overlay child process
@@ -89,7 +103,7 @@ FultosAgent/
 │   │   └── cursor_state.py
 │   ├── channels/
 │   │   ├── base.py                 # Channel ABC: start(), stop(), send(OutboundEvent)
-│   │   ├── telegram/   bot.py handlers.py auth.py formatter.py confirm_buttons.py media.py
+│   │   ├── telegram/   bot.py handlers.py auth.py formatter.py confirm_buttons.py media.py polling.py
 │   │   └── voice/      stt.py tts.py wake_word.py mic_stream.py voice_channel.py   # Phase 3
 │   ├── api/
 │   │   ├── server.py  schemas.py  deps.py
@@ -100,17 +114,26 @@ FultosAgent/
 │   ├── integrations/   nvidia_nim.py openai_compat.py tool_calls.py edge_tts_provider.py
 │   │                   whisper_local.py telegram_files.py
 │   ├── storage/
-│   │   ├── db.py  migrations/001_init.sql
+│   │   ├── db.py  migrations/001_init.sql  migrations/002_task_plans.sql
 │   │   └── repositories/ tasks_repo.py steps_repo.py messages_repo.py memories_repo.py
 │   │                     confirmations_repo.py audit_repo.py schedules_repo.py
-│   │                     watchers_repo.py settings_repo.py tool_stats_repo.py
+│   │                     watchers_repo.py settings_repo.py tool_stats_repo.py task_plans_repo.py
 │   ├── tray/           tray.py
 │   └── utils/          paths.py time.py text.py retry.py image.py winutil.py
 └── tests/
-    ├── conftest.py     fakes/ (fake_llm.py fake_driver.py fake_overlay.py fake_cursor.py)
+    ├── conftest.py     fakes/ (fake_llm.py fake_driver.py fake_overlay.py fake_cursor.py fake_agent_desktop.py)
     ├── unit/           tools/<category>/test_<feature>.py, security/, brain/, storage/, channels/, drivers/, cursor/
-    ├── integration/    test_notepad_flow.py test_telegram_flow.py test_api.py
+    │                    brain/test_orientation.py  brain/test_planner.py  brain/test_verifier.py
+    │                    brain/test_reflector.py  brain/test_playbooks.py  brain/test_simple_tasks.py
+    │                    tools/browser/test_edge.py
+    │                    drivers/windows/test_open_paths.py
+    │                    tools/windows/test_open_app_reuse.py
+    │                    drivers/desktop/test_adapter.py
+    │                    tools/desktop/test_read_only.py
+    │                    test_model_config.py
+    ├── integration/    test_notepad_flow.py test_telegram_flow.py test_telegram_plan.py test_api.py
     ├── agent/           test_scenarios.py + scenarios/*.yaml (14 §4 task scripts)
+    │                    plan_notepad.yaml recover_from_denied.yaml no_ask_on_obvious.yaml
     └── security/       test_blocklist.py test_injection.py test_auth.py
 ```
 

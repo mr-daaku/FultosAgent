@@ -32,6 +32,26 @@ This is the builder AI's **work order**. Do tasks strictly in order. After each 
 - [x] **T1.7** Input drivers `drivers/input/*` (`sendinput_driver` first, then `uia_driver`, `postmsg_driver`, `selector`, `user_activity`).
 - [x] **T1.8** Overlay: `cursor/overlay_process.py`, `animator.py`, `overlay_client.py`, `cursor_state.py`; protocol from `05_API.md §4`. *Check:* `scripts/dev_tool.py cursor move 500 500` shows the SVG cursor gliding; overlay crash doesn't kill app.
 - [x] **T1.9** Mouse/keyboard tools: `mouse/move, click, double_click, right_click, drag, scroll`, `keyboard/type_text, press_key, hotkey`, `windows/focus_window, open_app, close_app, minimize, maximize, close_window, ui_tree, ui_click`. Each moves the overlay first.
+
+## PHASE 1.5 — Agent intelligence and optional desktop backend
+
+- [x] **I1** TaskState, migration 002, repository, and render tests.
+- [x] **I2** Orientation and `agent.orient`, replace the `<task_state>` block each step, and reuse screen hashes in the loop guard.
+- [x] **I3** Planner, planner prompt, `needs_plan`, `meta.plan_update` and `meta.replan`, with fallback when planning fails.
+- [x] **I4** Verifier, check DSL, verdicts in tool results, and automatic step advancement.
+- [x] **I5** Reflector, recovery, model escalation, and the ask-owner policy.
+- [x] **I6** Rewrite the system prompt per doc 17 §10. Add the Telegram checklist, `/plan` and step info in `/status`.
+- [x] **I7** Playbook retrieval, seed playbooks, and planner/task state hints.
+- [ ] **I8** Run doc 17 §13 acceptance, mark only locally verified playbooks, and update docs 04/06/07/09 and the changelog.
+- [x] **D1** Desktop envelope, driver, refs, fake binary, tests, `--check`, config, and binary ignore rules.
+- [x] **D2** `desktop.snapshot`, `desktop.find`, `desktop.get` and `desktop.wait`, with untrusted data handling and runtime visibility.
+- [ ] **D3** `desktop.click`, `desktop.set_value` and `desktop.act`. After install approval, check real Windows JSON and record the bounds fields in DECISIONS.
+- [ ] **D4** Skills digest cache, desktop prompt rules, and the orientation skeleton hook.
+- [ ] **D5** `desktop.open_surface` and `desktop.notifications`. Update docs 03/05/07/08/09/13.
+- [ ] **D6** After benchmark approval, run `scripts/bench_desktop.py`, record `docs/BENCH.md`, and choose the default using doc 16 §9.
+
+## PHASE 1 — Core agent completion
+
 - [ ] **T1.10** Confirmation flow: `security/confirmation.py` + `channels/telegram/confirm_buttons.py` (Allow once / Allow for task / Deny, timeout). Replace the T1.2 stub.
 - [ ] **T1.11** Remaining tools: `files/write_file, move_file, copy_file, delete_file (recycle bin), search_files, zip_files`; `shell/run_script, start_background, stop_background`; `system/*`; `browser/*`; `screen/ocr, find_text, find_image, describe`.
 - [ ] **T1.12** Tray (`tray/tray.py`), kill switch (`security/kill_switch.py`, `core/hotkeys.py`).
@@ -41,7 +61,7 @@ This is the builder AI's **work order**. Do tasks strictly in order. After each 
 ## PHASE 2 â€” Safety, memory, automation
 - [ ] **T2.1** `security/injection_guard.py`, full permissions.yaml rules (path allow/deny, command patterns), security tests.
 - [ ] **T2.2** Memory: `brain/memory.py`, `memory/remember, recall, forget`, FTS search, auto-memory extraction, `/memory` command.
-- [ ] **T2.3** `brain/planner.py`, `verifier.py`, `compaction.py`.
+- [ ] **T2.3** Context compaction (`brain/compaction.py`). Planning and verification are in Phase 1.5.
 - [ ] **T2.4** Scheduler: `scheduler/scheduler.py`, `schedule/*` tools, `/schedule` command.
 - [ ] **T2.5** Watchers: `screen/watch, unwatch`, `drivers/screen/diff.py`, `scheduler/watcher_runner.py`.
 - [ ] **T2.6** Remaining API routes, screenshot retention job, DB backup job.

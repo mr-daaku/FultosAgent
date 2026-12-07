@@ -4,6 +4,7 @@
     python scripts/dev_tool.py --llm-smoke reasoning   # ping one role only
     python scripts/dev_tool.py <tool.name> --args '{}' # run one tool from the CLI (T1.7+)
     python scripts/dev_tool.py cursor move 500 500     # drive the overlay (T1.8 check)
+    python scripts/dev_tool.py task "<text>"          # real local task, without Telegram
 
 Exit code 0 only when every pinged model answers - used as T1.1's live smoke test.
 """
@@ -135,6 +136,14 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(smoke(args.llm_smoke or None))
     if args.tool == "cursor":
         return asyncio.run(run_cursor(args.rest))
+    if args.tool == "task":
+        from scripts.dev_task import run
+
+        text = " ".join(args.rest).strip()
+        if not text:
+            print('usage: dev_tool task "<text>"')
+            return 2
+        return asyncio.run(run(text))
     if args.tool:
         return asyncio.run(run_tool(args.tool, args.args))
     build_parser().print_help()

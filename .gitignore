@@ -1,5 +1,7 @@
 # Secrets — never commit
 .env
+.env.*
+!/.env.example
 
 # Virtual env
 .venv/
@@ -13,6 +15,11 @@ __pycache__/
 # Runtime data (DB, screenshots, artifacts, backups)
 data/
 logs/
+screenshots/
+*.db
+*.db-wal
+*.db-shm
+*.bak
 
 # Packaging
 dist/
@@ -26,4 +33,8 @@ build/
 .coverage
 coverage.xml
 htmlcov/
-models.json.bak
+
+# Optional agent-desktop package or native binary
+agent-desktop.exe
+agent-desktop.cmd
+agent-desktop-win32-*.exe

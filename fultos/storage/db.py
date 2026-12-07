@@ -69,11 +69,25 @@ class Database:
             version = int(file.name.split("_", 1)[0])
             if version in applied:
                 continue
-            await self.conn.executescript(file.read_text(encoding="utf-8"))
-            await self.execute(
-                "INSERT INTO schema_version(version, applied_at) VALUES (?, ?)",
-                (version, utcnow_iso()),
+            ddl = file.read_text(encoding="utf-8")
+            script = (
+                f"BEGIN IMMEDIATE;\n{ddl}\n"
+                "INSERT INTO schema_version(version, applied_at) "
+                f"VALUES ({version}, '{utcnow_iso()}');\nCOMMIT;"
             )
+            try:
+                await self.conn.executescript(script)
+            except sqlite3.Error as exc:
+                await self.conn.rollback()
+                try:
+                    concurrent = await self.fetchone(
+                        "SELECT version FROM schema_version WHERE version = ?", (version,)
+                    )
+                except sqlite3.OperationalError:
+                    raise exc from None
+                if concurrent is None:
+                    raise
+                continue
             done.append(version)
             log.info(f"applied migration: {file.name}")
         return done

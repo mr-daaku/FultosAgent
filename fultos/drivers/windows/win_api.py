@@ -118,6 +118,10 @@ def find_window(title: str | None = None, class_name: str | None = None) -> int 
     return found[0] if found else None
 
 
+def foreground_window() -> int:
+    return int(user32.GetForegroundWindow() or 0)
+
+
 def window_title(hwnd: int) -> str:
     buf = ctypes.create_unicode_buffer(512)
     user32.GetWindowTextW(hwnd, buf, 512)

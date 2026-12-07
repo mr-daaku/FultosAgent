@@ -63,9 +63,16 @@ class ModelRouter:
         *,
         failures: int = 0,
         needs_image: bool = False,
+        role: str | None = None,
+        escalate: bool = False,
     ) -> ModelEntry | None:
         """Primary model for this step, or None when nothing is configured."""
-        role = self.role_for(task_text, step, failures=failures, needs_image=needs_image)
+        if needs_image and self.has("vision"):
+            role = "vision"
+        elif escalate and self.has("reasoning"):
+            role = "reasoning"
+        if role is None or not self.has(role):
+            role = self.role_for(task_text, step, failures=failures, needs_image=needs_image)
         entries = self._by_role.get(role) or next(iter(self._by_role.values()), [])
         if not entries:
             log.error("models.json has no usable entries")

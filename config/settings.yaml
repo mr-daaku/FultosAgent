@@ -4,8 +4,12 @@ agent:
   max_steps: 40
   max_task_seconds: 600
   max_parallel_tasks: 1
-  progress_mode: key_steps        # off | key_steps | every_step
+  progress_mode: plan             # off | key_steps | every_step | plan
   quiet_hours: ""                 # e.g. "23:00-08:00"
+  plan: {enabled: true, role: reasoning, max_steps_in_plan: 12, timeout_s: 25}
+  orient: {enabled: true}
+  verify: {enabled: true, poll_tries: 3, poll_ms: 400}
+  recover: {reflect_after_failures: 2, max_reflections_per_step: 2, max_replans: 3, ask_after_failures: 3}
 
 cursor:
   enabled: true
@@ -44,3 +48,11 @@ channels:
 api:
   host: 127.0.0.1
   port: 8765
+
+desktop:
+  backend: auto
+  binary: ""
+  version_pin: ""
+  timeout_s: 20
+  snapshot_max_rows: 150
+  allow_headed: false

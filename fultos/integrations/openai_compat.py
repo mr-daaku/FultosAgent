@@ -1,8 +1,6 @@
 """integrations/openai_compat.py — the ONLY file importing the `openai` SDK (13 §1).
 
-Any OpenAI-compatible endpoint (NIM default): timeout, 2 jittered retries on 429/5xx,
-streaming via `on_delta`, tool-call parsing, usage, ReAct-JSON fallback for
-`supports_tools=false`. Secrets come from `entry.api_key_env`, never hard-coded.
+Supports retries, streaming, usage and ReAct JSON for models without native tools.
 """
 
 from __future__ import annotations
@@ -48,6 +46,7 @@ class ChatReply:
     finish_reason: str = ""
     model: str = ""
     latency_ms: float = 0.0
+    route: str = ""
 
 
 class CompatClient:
@@ -64,7 +63,8 @@ class CompatClient:
 
     async def chat(self, messages: list[dict[str, Any]],
                    tools: list[dict[str, Any]] | None = None, *,
-                   on_delta: Callable[[str], None] | None = None) -> ChatReply:
+                   on_delta: Callable[[str], None] | None = None,
+                   temperature: float | None = None, json_mode: bool = False) -> ChatReply:
         """One completion with retry/backoff; `on_delta` switches to streaming."""
         modern_openai = (
             self.entry.base_url.rstrip("/") == "https://api.openai.com/v1"
@@ -78,6 +78,10 @@ class CompatClient:
                                    "messages": [dict(m) for m in messages],
                                    **generation,
                                    **self.entry.extra_body}
+        if temperature is not None and not modern_openai:
+            payload["temperature"] = temperature
+        if json_mode:
+            payload.setdefault("response_format", {"type": "json_object"})
         payload["messages"] = _encode_messages(payload["messages"])
         tools = _encode_tools(tools)
         if tools and self.entry.supports_tools:
@@ -92,6 +96,10 @@ class CompatClient:
             except RETRYABLE as exc:
                 last_error = exc
             except APIStatusError as exc:
+                if json_mode and exc.status_code in (400, 422) and "response_format" in str(exc):
+                    payload.pop("response_format", None)
+                    json_mode = False
+                    continue
                 if exc.status_code < 500 and exc.status_code != 429:
                     raise  # 4xx (except 429) = our fault; retrying cannot help
                 last_error = exc
@@ -140,16 +148,12 @@ class CompatClient:
                          model=model, latency_ms=(time.perf_counter() - started) * 1000)
 
 
-# --- parsing helpers ---------------------------------------------------------
-
-
 def _backoff(attempt: int) -> float:
     """Jittered exponential backoff, capped at 8 s (13 §1); split out so tests pin it."""
     return min(2**attempt + random.uniform(0, 1), 8.0)
 
 
 def _wire(name: str) -> str:
-    """NIM & most providers reject '.' in function names: category.feature -> category__feature."""
     return name.replace(".", "__")
 
 
@@ -163,7 +167,6 @@ def _encode_tools(tools: list[dict[str, Any]] | None) -> list[dict[str, Any]] | 
             fn["name"] = _wire(fn["name"])
         out.append({**t, "function": fn})
     return out
-
 
 def _encode_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     out = []
@@ -182,7 +185,6 @@ def _encode_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
             m["tool_calls"] = calls
         out.append(m)
     return out
-
 
 def _react_messages(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> list:
     """Describe tools in-prompt for supports_tools=false models (13 §1)."""

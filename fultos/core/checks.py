@@ -16,6 +16,7 @@ from dotenv import dotenv_values
 from fultos.core.config import ConfigError, load_models, load_settings
 from fultos.core.logger import get_logger
 from fultos.cursor.overlay_client import ROOT as CURSOR_ROOT
+from fultos.drivers.desktop.agent_desktop import AgentDesktop
 from fultos.storage.db import Database
 from fultos.tools.registry import ToolRegistry
 from fultos.utils import paths
@@ -106,6 +107,15 @@ def _check_tools() -> Check:
     return Check("tools", "ok" if not failures else "warn", detail)
 
 
+async def _check_desktop() -> Check:
+    try:
+        settings = load_settings()
+    except ConfigError as exc:
+        return Check("desktop", "warn", str(exc))
+    probe = await AgentDesktop(settings.desktop).probe()
+    return Check("desktop", probe.status, probe.detail)
+
+
 def _check_telegram() -> Check:
     """Config-level only (no network): enabled? token present? (13 §2 rules)."""
     try:
@@ -116,7 +126,7 @@ def _check_telegram() -> Check:
         return Check("telegram", "skip", "disabled in settings.yaml")
     if not _env_values().get("TELEGRAM_BOT_TOKEN"):
         return Check("telegram", "warn", "TELEGRAM_BOT_TOKEN missing in .env")
-    return Check("telegram", "ok", "enabled — commands /start /status /stop /screenshot")
+    return Check("telegram", "ok", "enabled — commands /start /status /plan /stop /screenshot")
 
 
 def _check_overlay() -> Check:
@@ -149,6 +159,7 @@ async def run_check() -> int:
         await _check_db(),
         _check_tools(),
         _check_overlay(),
+        await _check_desktop(),
         _check_telegram(),
     ]
     for check in checks:

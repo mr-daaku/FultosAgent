@@ -115,6 +115,23 @@ CREATE TABLE tool_stats (                      -- for debugging/perf
 );
 ```
 
+### Migration 002: task plans
+
+```sql
+ALTER TABLE tasks ADD COLUMN replans INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tasks ADD COLUMN verify_failures INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE task_plans (
+  task_id    TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+  plan_json  TEXT NOT NULL,
+  state_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+```
+
+`task_plans_repo.py` upserts the current plan and its mutable state. The migration
+keeps the task's recovery and verification counters in sync with the saved state.
+
 ## 2. Rules
 - Timestamps: ISO-8601 UTC strings (`datetime.utcnow().isoformat()`).
 - IDs: uuid4 strings for tasks/confirmations/schedules/watchers.

@@ -1,0 +1,30 @@
+input: Notepad kholo, hello likho aur scratch file save karo
+intelligence: true
+planner:
+  kind: task
+  steps:
+    - id: 1
+      goal: Open Notepad
+      check: {type: window_title_contains, value: Notepad}
+    - id: 2
+      goal: Type hello
+      check: {type: text_visible, text: hello}
+    - id: 3
+      goal: Save and verify test.txt
+      check: {type: file_contains, path: '{tmp}/test.txt', text: hello}
+simulate:
+  editor_text: hello
+  tools: [windows.open_app, keyboard.type_text, keyboard.hotkey]
+fake_llm:
+  - tool: windows.open_app
+    args: {app_path: Notepad}
+  - tool: keyboard.type_text
+    args: {text: hello}
+  - tool: keyboard.hotkey
+    args: {keys: [ctrl, s]}
+  - tool: meta.done
+    args: {summary: Saved hello in test.txt.}
+expect:
+  tool_sequence: [windows.open_app, keyboard.type_text, keyboard.hotkey, meta.done]
+  final_contains: Verified
+  max_steps: 4

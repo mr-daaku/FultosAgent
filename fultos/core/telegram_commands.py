@@ -1,0 +1,95 @@
+"""Callbacks that connect Telegram commands to the local app."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from fultos.channels.base import InboundMessage
+from fultos.channels.telegram.handlers import Deps
+from fultos.security import gate
+from fultos.storage.repositories import settings_repo
+from fultos.tools.base import ToolContext
+
+if TYPE_CHECKING:
+    from fultos.core.app import FultosApp
+
+CURSOR_SETTING = "cursor.visible"
+
+
+class TelegramCommands:
+    def __init__(self, app: FultosApp) -> None:
+        self.app = app
+
+    def deps(self) -> Deps:
+        app = self.app
+        assert app.manager is not None
+        return Deps(
+            db=app.db, on_inbound=self.submit, status=self.status, plan=self.plan, stop=self.stop,
+            screenshot=self.screenshot, voice=app.speaker.command if app.speaker else None,
+            cursor=self.cursor, deliver=app.manager.deliver_answer,
+            is_busy=lambda: app.manager is not None and app.manager.active_task_id() is not None,
+        )
+
+    async def submit(self, message: InboundMessage) -> None:
+        assert self.app.manager is not None
+        await self.app.manager.submit(
+            message.text, channel=message.channel, user_ref=message.user_ref,
+        )
+
+    async def status(self) -> str:
+        app = self.app
+        assert app.manager is not None and app.registry is not None and app.settings is not None
+        active = app.manager.active_task_id()
+        state = f"running {active[:8]}" if active else "idle"
+        voice = await app.speaker.status() if app.speaker else "unavailable"
+        _, position = app.manager.plan_views()
+        if position:
+            state += f" | {position}"
+        return (f"Fultos: {state} | tools: {len(app.registry)} | "
+                f"mode: {app.settings.security.mode} | max_steps: {app.settings.agent.max_steps} | "
+                f"PC voice: {voice} | "
+                f"cursor: {self.cursor_status()}")
+
+    async def plan(self) -> str:
+        assert self.app.manager is not None
+        plan, _ = self.app.manager.plan_views()
+        return plan or "No active plan."
+
+    async def stop(self) -> str:
+        assert self.app.manager is not None
+        active = self.app.manager.active_task_id()
+        if active is None:
+            return "Nothing running."
+        await self.app.manager.cancel(active)
+        return f"Stopping task {active[:8]}."
+
+    async def screenshot(self) -> str | None:
+        app = self.app
+        assert app.settings is not None and app.db is not None and app.registry is not None
+        name, args = "screen.screenshot", {"fmt": app.settings.screen.capture_format}
+        decision = await gate.check(name, args, db=app.db, mode=app.settings.security.mode,
+                                    registry=app.registry, actor="telegram")
+        if not decision.allowed:
+            return None
+        ctx = ToolContext(settings=app.settings, db=app.db, bus=app.bus, actor="telegram")
+        result = await app.registry.execute(name, args, ctx)
+        if app.speaker:
+            summary = "Screenshot saved on this PC." if result.ok else "Screenshot failed."
+            await app.speaker.say(summary)
+        return result.screenshot_path if result.ok else None
+
+    def cursor_status(self) -> str:
+        overlay = self.app.overlay
+        if overlay is None or not overlay.ready:
+            return "unavailable"
+        return "on" if overlay.visible else "off"
+
+    async def cursor(self, option: str) -> str:
+        app = self.app
+        if option not in ("", "on", "off"):
+            return "Use /cursor on or /cursor off."
+        if option and app.db is not None and app.overlay is not None:
+            visible = option == "on"
+            await settings_repo.set(app.db, CURSOR_SETTING, visible)
+            app.overlay.set_visible(visible)
+        return f"Virtual cursor is {self.cursor_status()}."

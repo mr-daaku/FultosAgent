@@ -26,6 +26,7 @@ HELP = (
     "Fultos — your PC agent. Send a task as plain text.\n"
     "Commands:\n"
     "/status — current task + state\n"
+    "/plan — show the active plan\n"
     "/stop — cancel the running task\n"
     "/screenshot — save a screenshot on the PC\n"
     "/voice on|off — turn PC speech on or off\n"
@@ -46,6 +47,7 @@ class Deps:
     db: Database | None = None
     on_inbound: Callable[[InboundMessage], Awaitable[None]] | None = None
     status: Callable[[], Awaitable[str]] | None = None
+    plan: Callable[[], Awaitable[str]] | None = None
     stop: Callable[[], Awaitable[str]] | None = None
     screenshot: Callable[[], Awaitable[str | None]] | None = None
     voice: Callable[[str], Awaitable[str]] | None = None
@@ -91,8 +93,10 @@ async def command(text: str, deps: Deps) -> list[OutboundEvent]:
     name = parts[0].split("@")[0].lower()
     if name in ("/start", "/help"):
         return [OutboundEvent(kind="text", text=HELP)]
-    if name == "/status":
-        body = await deps.status() if deps.status else "Status not wired yet."
+    if name in ("/status", "/plan"):
+        view = deps.plan if name == "/plan" else deps.status
+        fallback = "No active plan." if name == "/plan" else "Status not wired yet."
+        body = await view() if view else fallback
         return [OutboundEvent(kind="text", text=body)]
     if name == "/stop":
         body = await deps.stop() if deps.stop else "Stop not wired yet."
@@ -137,7 +141,8 @@ class Notifier:
         elif event.type == "task.progress":
             data = event.data
             tool = str(data.get("tool") or "").split(".")[-1].replace("_", " ")
-            await self._edit(event, f"▶ {tool}… (step {data.get('step', '?')})")
+            text = data.get("plan") or f"▶ {tool}… (step {data.get('step', '?')})"
+            await self._edit(event, text)
         elif event.type in ("task.finished", "task.failed"):
             await self._finalize(event)
         elif event.type == "ask_user.requested":

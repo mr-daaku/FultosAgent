@@ -8,11 +8,32 @@ ToolResult error, never a crash (03 §10).
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from fultos.core.logger import get_logger
 
 log = get_logger("winapi")
+
+
+@contextmanager
+def automation_thread() -> Iterator[None]:
+    """Initialize UI Automation when a walker runs in a worker thread."""
+    import pythoncom
+
+    owned = False
+    try:
+        pythoncom.CoInitializeEx(pythoncom.COINIT_MULTITHREADED)
+        owned = True
+    except pythoncom.com_error as exc:
+        if exc.hresult != -2147417850:  # RPC_E_CHANGED_MODE: already initialized
+            raise
+    try:
+        yield
+    finally:
+        if owned:
+            pythoncom.CoUninitialize()
 
 
 def _row(info: Any, depth: int) -> dict[str, Any]:
@@ -89,3 +110,49 @@ def center(info: Any) -> tuple[int, int]:
     """Center point of an element's screen rect (physical px)."""
     rect = info.rectangle
     return (int(rect.left + rect.right) // 2, int(rect.top + rect.bottom) // 2)
+
+
+def contains_text(hwnd: int, text: str, *, address_bar: bool = False) -> bool:
+    """Look for text locally in the visible UI, including accessible editor content."""
+    with automation_thread():
+        frontier = [(_root(hwnd), 0)]
+        seen = 0
+        while frontier and seen < 250:
+            info, depth = frontier.pop(0)
+            if info.element is None:
+                continue
+            seen += 1
+            if _text_matches(info, text, address_bar):
+                return True
+            if depth < 14:
+                frontier.extend((child, depth + 1) for child in info.children())
+    return False
+
+
+def _text_matches(info: Any, text: str, address_bar: bool) -> bool:
+    if info.element.CurrentIsOffscreen or info.element.CurrentIsPassword:
+        return False
+    name = (info.name or "").casefold()
+    if address_bar:
+        if info.control_type != "Edit" or "address" not in name:
+            return False
+        value = _pattern_text(info, "Value")
+        return value.removeprefix("https://").removeprefix("http://").rstrip("/") == text
+    if text in name:
+        return True
+    if info.control_type not in {"Edit", "Document"}:
+        return False
+    return any(text in _pattern_text(info, pattern).casefold() for pattern in ("Value", "Text"))
+
+
+def _pattern_text(info: Any, pattern: str) -> str:
+    from comtypes import COMError
+    from pywinauto.uia_defines import NoPatternInterfaceError, get_elem_interface
+
+    try:
+        interface = get_elem_interface(info.element, pattern)
+        if pattern == "Value":
+            return str(interface.CurrentValue or "")
+        return str(interface.DocumentRange.GetText(8192) or "")
+    except (COMError, NoPatternInterfaceError, AttributeError):
+        return ""

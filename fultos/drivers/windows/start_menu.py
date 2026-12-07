@@ -32,6 +32,8 @@ _PROCESSES = {
     "notepad": ("notepad.exe",),
     "calculator": ("calculatorapp.exe", "calculator.exe"),
     "file explorer": ("explorer.exe",),
+    "microsoft edge": ("msedge.exe",),
+    "google chrome": ("chrome.exe",),
 }
 _SURFACES = frozenset({
     "startmenuexperiencehost.exe", "searchhost.exe", "searchapp.exe", "searchui.exe",
@@ -67,22 +69,11 @@ def requested_app(text: str) -> str | None:
 
 
 def _rows(hwnd: int) -> list[dict[str, Any]]:
-    import pythoncom
-
-    initialized = False
     try:
-        pythoncom.CoInitializeEx(pythoncom.COINIT_MULTITHREADED)
-        initialized = True
-    except pythoncom.com_error as exc:
-        if exc.hresult != -2147417850:  # RPC_E_CHANGED_MODE: COM is already usable
-            raise
-    try:
-        return uia_walk.walk(hwnd, depth=12, limit=500)
+        with uia_walk.automation_thread():
+            return uia_walk.walk(hwnd, depth=12, limit=500)
     except RuntimeError:
         return []
-    finally:
-        if initialized:
-            pythoncom.CoUninitialize()
 
 
 def _center(rect: list[int] | tuple[int, ...]) -> tuple[int, int] | None:
@@ -166,14 +157,32 @@ def app_result(target: str) -> tuple[int, int] | None:
     return app
 
 
+def open_windows(target: str) -> list[tuple[int, str]]:
+    """Match an open app by its process and prefer the foreground window."""
+    name = app_name(target).casefold()
+    programs = _PROCESSES.get(name)
+    identity = re.sub(r"[^a-z0-9]", "", name.removesuffix(".exe"))
+    foreground = win_api.foreground_window()
+    matches = []
+    for hwnd, title in win_api.list_windows():
+        process = _process_name(hwnd)
+        if programs is not None:
+            matched = process in programs
+        else:
+            matched = bool(identity and process and
+                           re.sub(r"[^a-z0-9]", "", process.removesuffix(".exe")) == identity)
+        if matched:
+            matches.append((hwnd, title))
+    return sorted(matches, key=lambda window: window[0] != foreground)
+
+
 def visible_window(target: str) -> str | None:
     if active_surface() is not None:
         return None
     wanted = target.casefold()
-    programs = _PROCESSES.get(wanted, ())
-    for hwnd, title in win_api.list_windows():
+    if matches := open_windows(target):
+        return matches[0][1]
+    for _, title in win_api.list_windows():
         if title.casefold() == wanted or title.casefold().endswith(f" - {wanted}"):
-            return title
-        if programs and _process_name(hwnd) in programs:
             return title
     return None

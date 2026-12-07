@@ -68,4 +68,5 @@ Website links and searches open in Microsoft Edge. Music requests use YouTube in
 `fultos/tools/<category>/<feature>.py` — capabilities • `fultos/brain/` — agent loop & prompts • `fultos/security/` — gate, risk, audit • `fultos/drivers/` — OS access • `fultos/cursor/` — overlay • `fultos/channels/` — Telegram/voice • `fultos/api/` — FastAPI • `fultos/storage/` — SQLite • `tests/` • `docs/`
 
 ## Status
-Phase 0 complete (T0.1–T0.7). See `docs/09_PROJECT_IMPLEMENTATION.md`.
+v0.3.0 adds Phase 1.5 task planning, verification, recovery, and optional read-only
+desktop accessibility tools. Follow the remaining tasks in `docs/09_PROJECT_IMPLEMENTATION.md`.

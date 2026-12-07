@@ -13,9 +13,7 @@ import signal
 from pathlib import Path
 
 from fultos.brain.llm_client import LLMClient
-from fultos.channels.base import InboundMessage
 from fultos.channels.telegram.bot import TelegramChannel
-from fultos.channels.telegram.handlers import Deps
 from fultos.channels.voice import tts
 from fultos.core.checks import Check, run_check
 from fultos.core.config import ConfigError, Settings, load_settings
@@ -23,16 +21,15 @@ from fultos.core.event_bus import Event, EventBus
 from fultos.core.lifecycle import acquire_single_instance, release_single_instance
 from fultos.core.logger import get_logger
 from fultos.core.task_manager import TaskManager
+from fultos.core.telegram_commands import CURSOR_SETTING, TelegramCommands
 from fultos.cursor.overlay_client import OverlayClient
-from fultos.security import gate
+from fultos.drivers.desktop.agent_desktop import AgentDesktop
 from fultos.security.secrets import redact
 from fultos.storage.db import Database
 from fultos.storage.repositories import settings_repo
-from fultos.tools.base import ToolContext
 from fultos.tools.registry import ToolRegistry
 
 log = get_logger("core")
-CURSOR_SETTING = "cursor.visible"
 
 __all__ = ["Check", "FultosApp", "run_check"]
 
@@ -50,6 +47,7 @@ class FultosApp:
         self.llm: LLMClient | None = None
         self.manager: TaskManager | None = None
         self.overlay: OverlayClient | None = None
+        self.desktop: AgentDesktop | None = None
         self.speaker: tts.Speaker | None = None
         self.channel: TelegramChannel | None = None
         self._stop_event: asyncio.Event | None = None
@@ -75,6 +73,10 @@ class FultosApp:
         if skipped:
             log.warning(f"{len(skipped)} tool file(s) skipped — see logs/core.log")
         self.llm = LLMClient()
+        bench_passed = await settings_repo.get(self.db, "desktop.bench_passed")
+        self.desktop = AgentDesktop(self.settings.desktop, bench_passed=bench_passed is True)
+        desktop_status = await self.desktop.probe()
+        log.info(f"desktop {desktop_status.status}: {desktop_status.detail}")
         cursor_on = await settings_repo.get(self.db, CURSOR_SETTING)
         self.overlay = OverlayClient(
             self.settings.cursor,
@@ -88,7 +90,7 @@ class FultosApp:
             self.bus.subscribe(kind, self._desktop_event)
         self.manager = TaskManager(
             self.db, settings=self.settings, bus=self.bus,
-            llm=self.llm, registry=self.registry, overlay=self.overlay,
+            llm=self.llm, registry=self.registry, overlay=self.overlay, desktop=self.desktop,
         )
         self.manager.start()
         log.info(f"FultosAgent started — tools={len(self.registry)}")
@@ -166,76 +168,5 @@ class FultosApp:
         if not self.settings.channels.telegram.enabled:
             log.info("telegram channel disabled in settings.yaml")
             return
-        deps = Deps(
-            db=self.db,
-            on_inbound=self._on_inbound,
-            status=self._status_text,
-            stop=self._stop_task,
-            screenshot=self._screenshot,
-            voice=self.speaker.command if self.speaker else None,
-            cursor=self._cursor_command,
-            deliver=self.manager.deliver_answer,
-            is_busy=lambda: self.manager is not None
-            and self.manager.active_task_id() is not None,
-        )
-        self.channel = TelegramChannel(bus=self.bus, deps=deps)
+        self.channel = TelegramChannel(bus=self.bus, deps=TelegramCommands(self).deps())
         await self.channel.start()
-
-    async def _on_inbound(self, message: InboundMessage) -> None:
-        assert self.manager is not None
-        await self.manager.submit(
-            message.text, channel=message.channel, user_ref=message.user_ref
-        )
-
-    async def _status_text(self) -> str:
-        assert self.manager is not None and self.registry is not None
-        assert self.settings is not None
-        active = self.manager.active_task_id()
-        state = f"running {active[:8]}" if active else "idle"
-        voice = await self.speaker.status() if self.speaker else "unavailable"
-        return (
-            f"Fultos: {state} | tools: {len(self.registry)} | "
-            f"mode: {self.settings.security.mode} | "
-            f"max_steps: {self.settings.agent.max_steps} | PC voice: {voice}"
-            f" | cursor: {self._cursor_status()}"
-        )
-
-    async def _stop_task(self) -> str:
-        assert self.manager is not None
-        active = self.manager.active_task_id()
-        if active is None:
-            return "Nothing running."
-        await self.manager.cancel(active)
-        return f"Stopping task {active[:8]}."
-
-    async def _screenshot(self) -> str | None:
-        """Capture and save locally via the same tool used for queued tasks."""
-        assert self.settings is not None and self.db is not None and self.registry is not None
-        name, args = "screen.screenshot", {"fmt": self.settings.screen.capture_format}
-        decision = await gate.check(
-            name, args, db=self.db, mode=self.settings.security.mode,
-            registry=self.registry, actor="telegram",
-        )
-        if not decision.allowed:
-            return None
-        ctx = ToolContext(settings=self.settings, db=self.db, bus=self.bus, actor="telegram")
-        result = await self.registry.execute(name, args, ctx)
-        if self.speaker:
-            await self.speaker.say(
-                "Screenshot saved on this PC." if result.ok else "Screenshot failed."
-            )
-        return result.screenshot_path if result.ok else None
-
-    def _cursor_status(self) -> str:
-        if self.overlay is None or not self.overlay.ready:
-            return "unavailable"
-        return "on" if self.overlay.visible else "off"
-
-    async def _cursor_command(self, option: str) -> str:
-        if option not in ("", "on", "off"):
-            return "Use /cursor on or /cursor off."
-        if option and self.db is not None and self.overlay is not None:
-            visible = option == "on"
-            await settings_repo.set(self.db, CURSOR_SETTING, visible)
-            self.overlay.set_visible(visible)
-        return f"Virtual cursor is {self._cursor_status()}."
