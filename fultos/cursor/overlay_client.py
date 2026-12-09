@@ -35,7 +35,8 @@ class OverlayClient:
         self.visible = self.cfg.enabled if visible is None else visible
         self.status_bar = status_bar
         self._on_stop_requested = on_stop_requested
-        self._status: dict[str, str] = {}
+        self._status: dict[str, Any] = {}
+        self.on_ui: Callable[[dict[str, Any]], None] | None = None
         self._argv = argv or [sys.executable, "-m", "fultos.cursor.overlay_process"]
         self.max_restarts = max_restarts
         self.ready_timeout = ready_timeout
@@ -111,6 +112,8 @@ class OverlayClient:
             elif obj.get("evt") == "stop_requested" and self.status_bar and not self._stopping:
                 if self._on_stop_requested is not None:
                     self._on_stop_requested()
+            elif obj.get("evt") == "ui" and self.status_bar and self.on_ui and not self._stopping:
+                self.on_ui(obj)
         if self._stopping or not self.enabled or not self._ready.is_set():
             return  # never came up: start() owns the failure; no restart loop
         if self._restarts < self.max_restarts:
@@ -144,8 +147,6 @@ class OverlayClient:
                 await proc.wait()
             except Exception:  # noqa: BLE001 — already gone
                 pass
-
-    # --- commands (05 §4) -------------------------------------------------
 
     def send(self, cmd: str, **fields: Any) -> bool:
         """Queue one protocol command. Never raises; False when no overlay."""
@@ -194,6 +195,6 @@ class OverlayClient:
     def label(self, text: str) -> bool:
         return self.send("label", text=str(text))
 
-    def set_status(self, **values: str) -> None:
+    def set_status(self, **values: Any) -> None:
         self._status.update(values)
         self.send("status", **self._status)

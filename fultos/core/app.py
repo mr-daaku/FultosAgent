@@ -1,10 +1,4 @@
-"""core/app.py — application wiring: start/stop + `--check` entry (08 §7, 10 §4).
-
-Owns settings, DB, event bus, tool registry, LLM client, task manager and the
-Telegram channel (the documented channel-registration point). `--check` items
-live in core/checks.py — split out at T1.6 for the ~200-line cap (09 rule 4);
-`Check`/`run_check` are re-exported here so main.py and tests are unchanged.
-"""
+"""Compose the agent, local UI and channel services."""
 
 from __future__ import annotations
 
@@ -15,16 +9,20 @@ from pathlib import Path
 from fultos.brain.llm_client import LLMClient
 from fultos.channels.telegram.bot import TelegramChannel
 from fultos.channels.voice import tts
+from fultos.channels.voice.stt import SpeechToText
 from fultos.core.checks import Check, run_check
 from fultos.core.config import ConfigError, Settings, load_settings
-from fultos.core.event_bus import Event, EventBus
+from fultos.core.desktop_status import DesktopStatus
+from fultos.core.event_bus import EventBus
 from fultos.core.lifecycle import acquire_single_instance, release_single_instance
+from fultos.core.link_runtime import LinkRuntime
 from fultos.core.logger import get_logger
 from fultos.core.task_manager import TaskManager
 from fultos.core.telegram_commands import CURSOR_SETTING, TelegramCommands
+from fultos.core.voice_runtime import VoiceRuntime
 from fultos.cursor.overlay_client import OverlayClient
 from fultos.drivers.desktop.agent_desktop import AgentDesktop
-from fultos.security.secrets import redact
+from fultos.link.bridge import LinkBridge
 from fultos.storage.db import Database
 from fultos.storage.repositories import settings_repo
 from fultos.tools.registry import ToolRegistry
@@ -50,8 +48,9 @@ class FultosApp:
         self.desktop: AgentDesktop | None = None
         self.speaker: tts.Speaker | None = None
         self.channel: TelegramChannel | None = None
+        self.link: LinkRuntime | None = None
+        self.voice: VoiceRuntime | None = None
         self._stop_event = asyncio.Event()
-        self._display_task: str | None = None
 
     async def start(self) -> bool:
         if not acquire_single_instance():
@@ -87,13 +86,20 @@ class FultosApp:
         if not await self.overlay.start():
             log.warning("overlay unavailable — tools run without the cursor")
         self.overlay.set_status(agent="ready", telegram="offline", mic="off", task="")
-        for kind in ("task.started", "task.finished", "task.failed", "channel.status"):
-            self.bus.subscribe(kind, self._desktop_event)
+        DesktopStatus(self.overlay, self.bus)
         self.manager = TaskManager(
             self.db, settings=self.settings, bus=self.bus,
             llm=self.llm, registry=self.registry, overlay=self.overlay, desktop=self.desktop,
         )
         self.manager.start()
+        self.link = LinkRuntime(self.settings.link, self.db, self._link_panel)
+        stt = SpeechToText(self.settings.voice.stt)
+        self.link.bridge = LinkBridge(self.manager, self.bus, stt)
+        self.voice = VoiceRuntime(self.settings.voice, self.link.bridge, self.db,
+                                  self.overlay.set_status)
+        self.overlay.on_ui = self._ui
+        await self.voice.start()
+        await self.link.start()
         log.info(f"FultosAgent started — tools={len(self.registry)}")
         return True
 
@@ -102,6 +108,10 @@ class FultosApp:
         self._stop_event.set()
         if self.overlay is not None:
             self.overlay.set_status(agent="stopping", task="")
+        if self.voice is not None:
+            await self.voice.stop()
+        if self.link is not None:
+            await self.link.stop()
         if self.manager is not None:
             await self.manager.stop()
             self.manager = None
@@ -121,21 +131,16 @@ class FultosApp:
         release_single_instance()
         log.info("FultosAgent stopped")
 
-    def _desktop_event(self, event: Event) -> None:
-        if self.overlay is None or self._stop_event.is_set():
-            return
-        if event.type == "channel.status" and event.data.get("channel") == "telegram":
-            self.overlay.set_status(telegram=str(event.data.get("state", "offline")))
-        elif event.type == "task.started":
-            self._display_task = event.task_id
-            title = " ".join(redact(str(event.data.get("title", ""))).split())
-            self.overlay.set_status(agent="running", task=title[:180])
-        elif self._display_task is not None and event.task_id == self._display_task:
-            self._display_task = None
-            if event.data.get("status") == "cancelled":
-                self.overlay.set_status(agent="stopped", task="Task stopped")
-            else:
-                self.overlay.set_status(agent="ready", task="")
+    def _link_panel(self, state: dict) -> None:
+        if self.overlay and not self._stop_event.is_set():
+            self.overlay.set_status(link=state)
+
+    def _ui(self, event: dict) -> None:
+        action = event.get("action", "")
+        if isinstance(action, str) and action.startswith("voice.") and self.voice:
+            self.voice.local_event(event)
+        elif self.link:
+            self.link.local_event(event)
 
     def request_stop(self) -> None:
         if not self._stop_event.is_set():

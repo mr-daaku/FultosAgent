@@ -48,6 +48,7 @@ async def run(
         ctx.db = ctx.db or db
         ctx.log = ctx.log or log
     ctx.actor = actor
+    await guard.wait_resumed()
     if stop := guard.check(0, tokens=_tokens(llm)):
         return _stopped(stop, guard, 0, llm)
     state = await loop_steps.init_state(ctx, task_text)
@@ -55,6 +56,9 @@ async def run(
     if direct := direct_call(task_text):
         call, summary = direct
         env = Evidence(ctx, registry, llm, await orientation.observe(ctx))
+        await guard.wait_resumed()
+        if stop := guard.check(0, tokens=_tokens(llm)):
+            return _stopped(stop, guard, 0, llm, state)
         result, verdict = await loop_steps.checked_call(env, mode, state, call, 1)
         if result.ok and verdict and verdict.status != "ok":
             return _finish("failed", verdict.reason, 1, guard, llm)
@@ -78,6 +82,7 @@ async def run(
     depth: orientation.Depth = "light"
 
     for step in range(guard.max_steps):
+        await guard.wait_resumed()
         stop = guard.check(step, tokens=_tokens(llm))
         if stop:
             return _stopped(stop, guard, steps, llm, state)
@@ -130,6 +135,9 @@ async def run(
         executed: list[str] = []
         done_summary: str | None = None
         for index, call in enumerate(reply.tool_calls):
+            await guard.wait_resumed()
+            if stop := guard.check(step, tokens=_tokens(llm)):
+                return _stopped(stop, guard, steps - 1, llm, state)
             if index and state.steps:
                 skipped = ToolResult(ok=False, error="Use one tool per planned step iteration.")
                 messages.append(context_builder.tool_message(call, skipped))

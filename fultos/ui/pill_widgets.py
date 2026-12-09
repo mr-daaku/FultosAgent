@@ -1,0 +1,89 @@
+"""The level indicator, status chip, and briefly visible transcript."""
+
+from __future__ import annotations
+
+from html import escape
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import QApplication, QLabel, QToolButton, QWidget
+
+from fultos.ui import theme
+
+
+class MicIndicator(QToolButton):
+    def __init__(self) -> None:
+        super().__init__()
+        self.setFixedSize(104, 36)
+        self.setStyleSheet(theme.button())
+        self.setAccessibleName("PC microphone push-to-talk")
+        self._phase = 0
+        self._timer = QTimer(self)
+        self._timer.setInterval(140)
+        self._timer.timeout.connect(self._spin)
+
+    def update_state(self, state: str, level: int) -> None:
+        label = {
+            "no mic": "No mic", "off": "Mic off", "pc": "PC mic", "phone": "Phone mic",
+            "listening": "Mic", "transcribing": "Transcribing", "mic unavailable": "Mic error",
+        }.get(state, "Mic off")
+        if state == "listening":
+            heights = "▂▄▆"
+            bars = "".join(char if level >= threshold else "·"
+                           for char, threshold in zip(heights, (6, 28, 57), strict=True))
+            label = f"{label} {bars}"
+        self.setToolTip("No microphone found." if state == "no mic" else f"{label} · Hold to talk")
+        if state == "transcribing":
+            if not self._timer.isActive():
+                self._timer.start()
+                self._spin()
+        else:
+            self._timer.stop()
+            self.setText(label)
+
+    def _spin(self) -> None:
+        self._phase = (self._phase + 1) % 4
+        self.setText("◐◓◑◒"[self._phase] + "  Transcribing")
+
+
+def chip(label: QLabel, status: str, dot: str) -> None:
+    label.setText(f'<span style="color:{dot}">●</span> &nbsp;{escape(status)}')
+    label.setStyleSheet(
+        f"color:{theme.TEXT}; background:{theme.BG_DEEP}; border:1px solid {theme.BORDER};"
+        "border-radius:17px; padding:0 9px; font-weight:600;"
+    )
+
+
+class TranscriptBubble(QLabel):
+    def __init__(self, pill: QWidget) -> None:
+        super().__init__(pill, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.WindowStaysOnTopHint
+                         | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.pill = pill
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setStyleSheet(
+            f"color:{theme.TEXT}; background:{theme.SURFACE}; border:1px solid {theme.BORDER};"
+            "border-radius:14px; padding:8px 12px;"
+        )
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(self.hide)
+
+    def heard(self, text: str) -> None:
+        self.setText(self.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, 500))
+        self.adjustSize()
+        self.reposition()
+        self.show()
+        self.timer.start(4000)
+
+    def reposition(self) -> None:
+        screen = QApplication.screenAt(self.pill.pos()) or QApplication.primaryScreen()
+        if screen is None:
+            return
+        area = screen.availableGeometry()
+        top = self.pill.y() - self.height() - 7
+        if top < area.top():
+            top = self.pill.y() + self.pill.height() + 7
+        left = self.pill.x() + (self.pill.width() - self.width()) // 2
+        self.move(max(area.left(), min(left, area.right() - self.width() + 1)), top)

@@ -32,10 +32,10 @@ def decode(line: str) -> dict[str, Any] | None:
     try:
         obj = json.loads(line)
     except (json.JSONDecodeError, TypeError):
-        log.debug(f"protocol: bad line {line.strip()[:80]!r}")
+        log.debug("protocol: invalid JSON")
         return None
     if not isinstance(obj, dict):
-        log.debug(f"protocol: non-object line {line.strip()[:80]!r}")
+        log.debug("protocol: expected a JSON object")
         return None
     return obj
 

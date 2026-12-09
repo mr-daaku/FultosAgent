@@ -46,7 +46,8 @@ class TelegramChannel(Channel):
         self._app: Application | None = None
         self._started = False
         self._connection = "offline"
-        self._notifier = h.Notifier(send_text=self._out_text, edit_text=self._out_edit)
+        self._notifier = h.Notifier(send_text=self._out_text, edit_text=self._out_edit,
+                                    mirror_link=deps.mirror_link)
 
     # --- lifecycle ----------------------------------------------------------
 

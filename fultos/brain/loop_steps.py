@@ -12,7 +12,7 @@ from fultos.brain.verification_checks import Evidence, Verdict
 from fultos.core.logger import get_logger
 from fultos.integrations.openai_compat import ToolCall
 from fultos.security import gate, permissions
-from fultos.security.secrets import redact_obj
+from fultos.security.secrets import redact, redact_obj
 from fultos.storage.repositories import memories_repo, task_plans_repo, tasks_repo
 from fultos.tools.base import ToolContext, ToolResult
 
@@ -160,8 +160,12 @@ async def emit_progress(
         return
     state = ctx.extra.get("task_state")
     checklist = state.checklist() if mode == "plan" and state and state.steps else ""
+    items = [{"id": item.id, "goal": redact(item.goal), "status": item.status}
+             for item in state.steps if item.status != "skipped"] if state else []
     await ctx.bus.emit("task.progress", task_id=ctx.task_id,
-                       step=step, tool=tool_name, msg=tool_name, plan=checklist)
+                       step=step, tool=tool_name, msg=tool_name, plan=checklist, items=items,
+                       title=state.goal if state else "",
+                       position=state.position() if state else "")
 
 
 def disabled_tools(ctx: ToolContext, registry: Any) -> set[str]:

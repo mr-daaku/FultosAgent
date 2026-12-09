@@ -126,7 +126,9 @@ def _check_telegram() -> Check:
         return Check("telegram", "skip", "disabled in settings.yaml")
     if not _env_values().get("TELEGRAM_BOT_TOKEN"):
         return Check("telegram", "warn", "TELEGRAM_BOT_TOKEN missing in .env")
-    return Check("telegram", "ok", "enabled — commands /start /status /plan /stop /screenshot")
+    return Check(
+        "telegram", "ok", "enabled — commands /start /status /plan /stop /screenshot /link"
+    )
 
 
 def _check_overlay() -> Check:
@@ -149,6 +151,20 @@ def _check_overlay() -> Check:
                  f"(size={settings.cursor.size_px}px, speed={settings.cursor.speed})")
 
 
+def _check_link() -> Check:
+    try:
+        from fultos.link import netinfo
+        from fultos.link.server import LinkServer  # noqa: F401
+
+        config = load_settings().link
+        if config.enabled:
+            adapter = netinfo.select(config.bind)
+            return Check("link", "ok", f"configured on {adapter.address}:{config.port}")
+        return Check("link", "ok", "disabled by default")
+    except (ImportError, ConfigError, ValueError, OSError) as exc:
+        return Check("link", "warn", f"Link unavailable ({type(exc).__name__})")
+
+
 async def run_check() -> int:
     """Print one line per check; exit code 0 = no FAIL (08 §7)."""
     checks = [
@@ -161,6 +177,7 @@ async def run_check() -> int:
         _check_overlay(),
         await _check_desktop(),
         _check_telegram(),
+        _check_link(),
     ]
     for check in checks:
         print(check.line())

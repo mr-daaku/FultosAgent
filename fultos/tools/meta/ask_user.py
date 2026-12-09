@@ -51,7 +51,7 @@ class AskUser(Tool[AskUserParams]):
                 choices = "".join(f"\n{i}. {option}" for i, option in enumerate(args.options, 1))
                 await ctx.bus.emit(
                     "ask_user.requested", task_id=ctx.task_id,
-                    id=qid, question=args.question + choices,
+                    id=qid, question=args.question + choices, channel=ctx.actor,
                 )
             try:
                 answer = await asyncio.wait_for(future, timeout=args.timeout_s)

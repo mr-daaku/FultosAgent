@@ -24,6 +24,7 @@ from pydantic_settings import (
 )
 
 from fultos.core import providers
+from fultos.core.link_settings import LinkCfg, VoiceCfg
 from fultos.core.settings_types import (
     AgentCfg,
     ApiCfg,
@@ -69,6 +70,8 @@ class Settings(BaseSettings):
     channels: ChannelsCfg = ChannelsCfg()
     api: ApiCfg = ApiCfg()
     desktop: DesktopCfg = DesktopCfg()
+    link: LinkCfg = LinkCfg()
+    voice: VoiceCfg = VoiceCfg()
     log_level: str = "INFO"
 
     @classmethod

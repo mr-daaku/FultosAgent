@@ -19,6 +19,13 @@ This agent can control a whole PC. Security is a core feature, not an add-on. Ev
 - **Local API**: `Authorization: Bearer FULTOS_API_TOKEN`; constant-time comparison; token generated with `secrets.token_urlsafe(32)` on first run, stored in `.env` (file permissions restricted to current user via `icacls`). No CORS. WebSocket needs token.
 - **Voice** (Phase 3): voice commands from the live mic are lower trust → HIGH/CRITICAL actions need Telegram confirmation, never voice-only confirmation. Optional voice passphrase for sensitive modes.
 - **MCP server mode**: stdio only by default; HTTP transport requires bearer token.
+- **Link** starts disabled on a separate LAN listener. The phone proves its key
+  with HMAC and a fresh nonce. Five failures within 60 seconds block that IP for
+  five minutes. Link v1 traffic is plaintext on the LAN. Use home Wi-Fi or a
+  personal hotspot. AES-GCM session encryption is v1.1 hardening. See doc 18.
+- **Link and voice tasks** are lower trust. Only Telegram or the desktop can
+  authorize HIGH or CRITICAL actions. The current gate denies those actions from
+  these sources until the trusted confirmation flow exists.
 
 ## 3. Risk levels (`tools/base.py::Risk`)
 | Level | Meaning | Examples | Default policy (`mode: normal`) |

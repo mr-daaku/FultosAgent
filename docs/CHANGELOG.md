@@ -1,5 +1,51 @@
 # CHANGELOG
 
+2026-12-08 L9 — Windows mock phone paired over Wi-Fi, viewed the live desktop,
+and sent a WAV that opened Notepad. The client received status, plan and reply.
+The full run sent 144 JPEGs at 7.14 fps server-side (7.09 client-side), 62,337 B
+mean, 113.8 ms mean capture and encode, 0–26 ms ping RTT, and 163.2% process CPU
+on a one-core basis during concurrent STT. Local STT took 11.197 s. The sixth
+bad key was rate-limited, key rotation disconnected the client, and pill Stop
+closed the socket, port and agent in 2.35 s. With zero microphone inputs the
+pill showed No mic. 537 tests, Ruff and `main.py --check` passed. See `PHONE_TEST.md`
+for the remaining handset, hotspot, hardware mic, UAC and cloud ASR checks.
+
+2026-12-08 L8 — Added `/link status`, `/link regen`, and `/link off`. Windows
+callbacks verified all three controls. Voice and Link log status and latency
+locally. Telegram receives Link replies only with mirroring enabled.
+
+2026-12-08 L7 — Replaced Settings tabs with six sidebar pages and model role
+pickers. Reviewed 45 renders at 100%, 125%, and 150% after two passes. Improved
+number fields and placeholder contrast. Text palette minimum was 4.98:1.
+The live provider Test listed 32 configured NIM models.
+
+2026-12-08 L6 — Rebuilt the status pill using the burgundy palette. Added mic
+level, viewing state, transcript, task step, double-click collapse, and edge
+snap. Checked Stop, saved position, and collapse in Qt and viewed the native
+Windows pill render.
+
+2026-12-08 L5 — Added adapter, port and key-mode controls, a listener test and
+the UAC firewall action. The Windows mock client paired over the Wi-Fi adapter
+address. Verified the local-subnet rule arguments in tests.
+
+2026-12-08 L4 — Added PortAudio input discovery, push-to-talk and a level test.
+Windows reported zero inputs. The pill showed No mic and the overlay stayed ready
+after the microphone control was used.
+
+2026-12-08 L3 — Installed faster-whisper and sounddevice on Python 3.13. Local
+Whisper Small int8 transcribed the mock phone WAV as “Notepad kholo”. Windows
+opened Notepad and the client received status, plan and reply. Tested cloud
+fallback with a stub; the configured NIM catalog showed 32 models and no ASR entry.
+
+2026-12-08 L2 — Stream changed desktop JPEGs with adaptive backpressure and a
+desktop privacy acknowledgement. Viewed a Windows PNG with the SVG cursor and
+the pairing key masked. 44 frames at 7.32 fps, 58,687 bytes mean, 0–1 ms ping RTT,
+102.6 ms mean capture and encode, and 37.3% process CPU during the run.
+
+2026-12-08 L1 — Added opt-in Link listener, HMAC pairing, one controller, lockout,
+local controls and mock phone. Windows verified `ready`, `pong`, five `BAD_KEY`
+responses, sixth `RATE_LIMITED`, audit entries, and closure of the disabled port.
+
 ## v0.4.0 — 2026-12-07
 
 - Play the first available YouTube video in Edge and confirm that its timer advances.

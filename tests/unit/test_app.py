@@ -70,6 +70,7 @@ async def test_app_start_and_stop(tmp_path: Path, monkeypatch, app_mutex: str) -
             started.append(False)
 
     monkeypatch.setattr("fultos.core.app.OverlayClient", FakeOverlay)
+    monkeypatch.setattr("fultos.core.voice_runtime.mic_pc.devices", list)
     app = FultosApp(db_path=tmp_path / "app.db")
     assert await app.start() is True
     assert app.settings is not None
@@ -78,8 +79,14 @@ async def test_app_start_and_stop(tmp_path: Path, monkeypatch, app_mutex: str) -
     await app.bus.emit("channel.status", channel="telegram", state="connected")
     await app.bus.emit("task.started", task_id="active", title="Open Notepad")
     await app.bus.emit("task.finished", task_id="queued", status="cancelled")
+    assert status.pop("voice")["devices"] == []
+    link = status.pop("link")
+    assert not link["enabled"] and link["port"] == 8766
+    assert (link["key"], link["address"], link["device"]) == ("", "", "")
+    assert not link["viewing"] and not link["ticket"]
     assert status == {
-        "agent": "running", "task": "Open Notepad", "telegram": "connected", "mic": "off",
+        "agent": "running", "task": "Open Notepad", "telegram": "connected", "mic": "no mic",
+        "level": 0,
     }
     await app.bus.emit("task.finished", task_id="active", status="done")
     assert status["agent"] == "ready" and status["task"] == ""

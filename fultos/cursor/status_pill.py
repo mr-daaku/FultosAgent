@@ -1,55 +1,26 @@
-"""A compact Windows desktop status pill with access to model settings."""
+"""Glass status pill for Link, microphone, Telegram and agent tasks."""
 
 from __future__ import annotations
 
 from html import escape
 
-from PySide6.QtCore import QLineF, QRectF, QSettings, Qt, Signal
-from PySide6.QtGui import QColor, QFontDatabase, QIcon, QLinearGradient, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMessageBox, QToolButton
+from PySide6.QtCore import QRectF, QSettings, Qt, QTimer, Signal
+from PySide6.QtGui import QLinearGradient, QMoveEvent, QPainter, QPen, QResizeEvent
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QToolButton
 
+from fultos.cursor.pill_host import PillHost
+from fultos.cursor.pill_link import PillLink
 from fultos.cursor.pill_position import DragGrip
-from fultos.cursor.provider_dialog import ProviderDialog
+from fultos.link.protocol import Json
+from fultos.ui import theme
+from fultos.ui.pill_widgets import MicIndicator, TranscriptBubble, chip
 
-_GREEN = "#4ee09d"
-_MUTED = "#818ba2"
-_AMBER = "#f5c774"
-
-
-def _icon(kind: str, dot: str = "") -> QIcon:
-    pixmap = QPixmap(32, 32)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    pen = QPen(QColor("#e7efff"), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
-    painter.setPen(pen)
-    if kind == "setup":
-        painter.drawLine(QLineF(9, 16, 23, 16))
-        painter.drawLine(QLineF(16, 9, 16, 23))
-    elif kind == "bot":
-        painter.drawRoundedRect(QRectF(6, 10, 19, 15), 5, 5)
-        painter.drawLine(QLineF(16, 6, 16, 10))
-        painter.drawPoint(16, 5)
-        painter.drawLine(QLineF(3, 16, 5, 16))
-        painter.drawLine(QLineF(26, 16, 28, 16))
-        painter.setBrush(QColor("#e7efff"))
-        for x in (11, 18):
-            painter.drawEllipse(QRectF(x, 15, 2, 2))
-    elif kind == "mic":
-        painter.drawRoundedRect(QRectF(12, 4, 8, 14), 4, 4)
-        painter.drawArc(QRectF(8, 5, 16, 17), 180 * 16, 180 * 16)
-        painter.drawLine(QLineF(16, 22, 16, 27))
-        painter.drawLine(QLineF(12, 27, 20, 27))
-    if dot:
-        painter.setPen(QPen(QColor("#222a3a"), 1.7))
-        painter.setBrush(QColor(dot))
-        painter.drawEllipse(QRectF(22, 22, 9, 9))
-    painter.end()
-    return QIcon(pixmap)
+_SIZES = {"compact": 700, "normal": 820, "wide": 920}
 
 
 class StatusPill(QFrame):
     stop_requested = Signal()
+    ui_action = Signal(str, dict)
 
     def __init__(self, settings: QSettings | None = None) -> None:
         flags = (Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
@@ -59,139 +30,137 @@ class StatusPill(QFrame):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setWindowTitle("Fultos status")
-        font = QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont)
-        if "Inter" in QFontDatabase.families():
-            font.setFamily("Inter")
-        font.setPixelSize(13)
-        self.setFont(font)
-        self._values = {"agent": "starting", "telegram": "offline", "mic": "off", "task": ""}
-        self._dialog: ProviderDialog | None = None
+        self.setFont(theme.font())
+        self.values: Json = {"agent": "starting", "telegram": "offline", "mic": "off"}
+        self.collapsed = False
+        self.preferred_width = _SIZES["normal"]
+        self._heard_seq: object = None
+        self.host = PillHost(self)
+        self.host.action.connect(self.ui_action)
+        self.bubble = TranscriptBubble(self)
 
         bar = QHBoxLayout(self)
-        bar.setContentsMargins(10, 7, 13, 7)
-        bar.setSpacing(9)
+        bar.setContentsMargins(10, 7, 10, 7)
+        bar.setSpacing(7)
         self.grip = DragGrip(self, settings)
-        bar.addWidget(self.grip)
-        setup = QToolButton()
-        setup.setIcon(_icon("setup"))
-        setup.setFixedSize(38, 38)
-        setup.setToolTip("Provider and model settings")
-        setup.setAccessibleName("Provider and model settings")
-        setup.setCursor(Qt.CursorShape.PointingHandCursor)
-        setup.setStyleSheet(
-            "QToolButton { background: #29477c; border: 1px solid #5478ae; border-radius: 19px; }"
-            "QToolButton:hover { background: #375ea2; }"
-        )
-        setup.clicked.connect(self._open_settings)
-        self.bot = self._indicator()
-        self.mic = self._indicator()
+        self.grip.collapsed.connect(self.toggle_collapsed)
+        self.link = PillLink()
+        self.link.setStyleSheet(theme.button())
+        self.link.action.connect(lambda name: self.ui_action.emit(name, {}))
+        self.link.protected.connect(lambda ticket: self.ui_action.emit(
+            "link.protected", {"ticket": ticket},
+        ))
+        self.bot = QLabel()
+        self.bot.setFixedSize(63, 36)
+        self.bot.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.mic = MicIndicator()
+        self.mic.pressed.connect(lambda: self.ui_action.emit("voice.press", {}))
+        self.mic.released.connect(lambda: self.ui_action.emit("voice.release", {}))
         self.task = QLabel()
         self.task.setTextFormat(Qt.TextFormat.PlainText)
-        self.task.setMinimumWidth(0)
-        self.task.setStyleSheet("color: #edf3ff; background: transparent; font-weight: 600;")
+        self.task.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.task.setStyleSheet(f"color:{theme.TEXT}; font-weight:600; padding:0 3px;")
+        self.step = QLabel()
+        self.step.setStyleSheet(f"color:{theme.TEXT_MUTED}; font-weight:600;")
         self.mode = QLabel()
         self.mode.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.mode.setMinimumWidth(86)
-        self.stop_button = QToolButton()
-        self.stop_button.setText("■  Stop")
-        self.stop_button.setAccessibleName("Stop FultosAgent")
-        self.stop_button.setToolTip("Cancel work and shut down FultosAgent")
-        self.stop_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.stop_button.setStyleSheet(
-            "QToolButton { color: #ffdfdf; background: #492931; border: 1px solid #8c4d5e;"
-            " border-radius: 12px; padding: 6px 10px; font-weight: 600; }"
-            "QToolButton:hover { background: #753a48; }"
-        )
+        self.mode.setFixedSize(98, 36)
+        self.stop_button = self._button("■  Stop", "Stop FultosAgent", 72, stop=True)
         self.stop_button.clicked.connect(self._stop)
-        bar.addWidget(setup)
-        bar.addWidget(self._separator())
-        bar.addWidget(self.bot)
-        bar.addWidget(self.mic)
-        bar.addWidget(self._separator())
-        bar.addWidget(self.task, 1)
-        bar.addWidget(self.mode)
-        bar.addWidget(self.stop_button)
-        self.grip.restore()
+        self.setup = self._button("+", "Open Settings", 38)
+        self.setup.clicked.connect(self.host.open)
+        for widget in (self.grip, self.link, self.bot, self.mic, self.task, self.step,
+                       self.mode, self.stop_button, self.setup):
+            bar.addWidget(widget, 1 if widget is self.task else 0)
+        self.set_appearance(
+            self.grip.settings.value("pill/size", "normal"),
+            self.grip.settings.value("pill/opacity", 100, type=int),
+        )
         self.set_status({})
 
     @staticmethod
-    def _indicator() -> QToolButton:
+    def _button(text: str, title: str, width: int, *, stop: bool = False) -> QToolButton:
         button = QToolButton()
-        button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        button.setFixedSize(36, 36)
-        button.setIconSize(button.size() * 0.82)
-        button.setStyleSheet("QToolButton { background: transparent; border: none; }")
+        button.setFixedSize(width, 36)
+        button.setText(text)
+        button.setAccessibleName(title)
+        button.setToolTip(title)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setStyleSheet(theme.button(stop=stop))
         return button
 
-    @staticmethod
-    def _separator() -> QFrame:
-        line = QFrame()
-        line.setFixedSize(1, 25)
-        line.setStyleSheet("background: rgba(195, 215, 255, 40);")
-        return line
+    def set_appearance(self, size: str, opacity: int) -> None:
+        self.preferred_width = _SIZES.get(size, _SIZES["normal"])
+        self.setWindowOpacity(max(65, min(100, opacity)) / 100)
+        self.grip.restore()
+
+    def toggle_collapsed(self) -> None:
+        self.collapsed = not self.collapsed
+        for widget in (self.link, self.bot, self.mic, self.task, self.step, self.setup):
+            widget.setVisible(not self.collapsed)
+        self.mode.setFixedWidth(36 if self.collapsed else 98)
+        self.grip.restore()
+        self.set_status({})
 
     def _stop(self) -> None:
         self.stop_button.setEnabled(False)
         self.set_status({"agent": "stopping", "task": ""})
         self.stop_requested.emit()
 
-    def set_status(self, values: dict) -> None:
-        self._values.update({key: str(values[key]) for key in self._values if key in values})
-        telegram = self._values["telegram"]
-        mic = self._values["mic"]
-        bot_color = {"connected": _GREEN, "connecting": _AMBER}.get(telegram, _MUTED)
-        self.bot.setIcon(_icon("bot", bot_color))
-        self.mic.setIcon(_icon("mic", _GREEN if mic == "listening" else _MUTED))
-        indicators = ((self.bot, f"Telegram bot {telegram}"), (self.mic, f"Mic input {mic}"))
-        for button, title in indicators:
-            button.setToolTip(title)
-            button.setAccessibleName(title)
-        state = self._values["agent"]
-        title = self._values["task"] or ("Waiting for a task" if self.stop_button.isEnabled()
-                                        else "Shutting down")
-        metrics = self.task.fontMetrics()
-        title_width = max(0, self.width() - 346)
-        display = metrics.elidedText(title, Qt.TextElideMode.ElideRight, title_width)
-        self.task.setText(display)
+    def set_status(self, values: Json) -> None:
+        self.values.update(values)
+        self.host.apply(values)
+        if isinstance(values.get("link"), dict):
+            self.link.set_state(values["link"])
+        telegram = str(self.values.get("telegram", "offline"))
+        chip(self.bot, "Bot", {"connected": theme.OK, "connecting": theme.WARN}
+             .get(telegram, theme.ERROR))
+        self.bot.setToolTip(f"Telegram {telegram}")
+        self.mic.update_state(str(self.values.get("mic")), int(self.values.get("level", 0)))
+        self.step.setText(str(self.values.get("step", "")).removeprefix("step "))
+        state = str(self.values.get("agent"))
+        label, dot = {
+            "starting": ("Starting", theme.WARN), "ready": ("Ready", theme.OK),
+            "running": ("Running", theme.OK), "paused": ("Paused", theme.WARN),
+            "stopping": ("Stopping", theme.WARN), "stopped": ("Stopped", theme.WARN),
+        }.get(state, ("Offline", theme.ERROR))
+        chip(self.mode, "" if self.collapsed else label, dot)
+        self.mode.setToolTip(label)
+        self._title()
+        if (seq := values.get("transcript_seq")) is not None and seq != self._heard_seq:
+            self._heard_seq = seq
+            text = str(self.values.get("transcript", ""))
+            if text and not self.collapsed:
+                self.bubble.heard(text)
+
+    def _title(self) -> None:
+        title = str(self.values.get("task") or "Waiting for a task")
+        self.task.setText(self.task.fontMetrics().elidedText(
+            title, Qt.TextElideMode.ElideRight, max(0, self.task.width() - 16),
+        ))
         self.task.setToolTip(escape(title))
-        caption, color = {
-            "starting": ("Starting", _AMBER), "ready": ("Ready", _GREEN),
-            "running": ("Running", _GREEN), "stopped": ("Stopped", _MUTED),
-            "stopping": ("Stopping", _AMBER),
-            "error": ("Offline", "#ff9f9f"),
-        }.get(state, ("Offline", _MUTED))
-        self.mode.setText("●  " + caption)
-        self.mode.setStyleSheet(
-            f"color: {color}; background: #1a2736; padding: 6px 8px;"
-            " border: 1px solid #3b4a60; border-radius: 12px; font-weight: 600;"
-        )
 
-    def _open_settings(self) -> None:
-        if self._dialog is None:
-            try:
-                self._dialog = ProviderDialog(self)
-            except (OSError, ValueError):
-                QMessageBox.warning(self, "Model settings", "Could not open models.json.")
-                return
-            self._dialog.finished.connect(self._settings_closed)
-        self._dialog.show()
-        self._dialog.raise_()
-        self._dialog.activateWindow()
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        if hasattr(self, "task"):
+            QTimer.singleShot(0, self._title)
 
-    def _settings_closed(self) -> None:
-        if self._dialog is not None:
-            self._dialog.deleteLater()
-            self._dialog = None
+    def moveEvent(self, event: QMoveEvent) -> None:
+        super().moveEvent(event)
+        if hasattr(self, "bubble") and self.bubble.isVisible():
+            self.bubble.reposition()
 
-    def paintEvent(self, event: object) -> None:
-        del event
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        panel = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        gradient = QLinearGradient(0, 0, 0, self.height())
-        gradient.setColorAt(0.0, QColor(49, 64, 89, 238))
-        gradient.setColorAt(0.37, QColor(30, 39, 58, 238))
-        gradient.setColorAt(1.0, QColor(18, 23, 36, 246))
-        painter.setBrush(gradient)
-        painter.setPen(QPen(QColor(153, 184, 227, 135), 1.1))
-        painter.drawRoundedRect(panel, 25, 25)
+    def paintEvent(self, _: object) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = QRectF(self.rect()).adjusted(2, 2, -2, -3)
+        radius = rect.height() / 2
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(theme.tint(theme.DANGER_GLOW, 38), 3))
+        p.drawRoundedRect(rect.translated(0, 1), radius, radius)
+        glow = QLinearGradient(0, 0, 0, self.height())
+        glow.setColorAt(0.0, theme.tint(theme.SURFACE, 249))
+        glow.setColorAt(1.0, theme.tint(theme.BG_DEEP, 251))
+        p.setBrush(glow)
+        p.setPen(QPen(theme.tint(theme.ACCENT_LIGHT, 124), 1))
+        p.drawRoundedRect(rect, radius, radius)

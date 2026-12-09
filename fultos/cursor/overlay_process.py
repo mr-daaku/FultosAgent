@@ -184,6 +184,7 @@ def main(argv: list[str] | None = None) -> int:
     pill = StatusPill() if cfg.get("status_bar") else None
     if pill is not None:
         pill.stop_requested.connect(lambda: emit({"evt": "stop_requested"}))
+        pill.ui_action.connect(lambda action, data: emit({"evt": "ui", "action": action, **data}))
         pill.show()
     win = Overlay(cfg, pill)
     if cfg.get("visible", True):

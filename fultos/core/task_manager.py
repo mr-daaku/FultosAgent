@@ -13,8 +13,10 @@ from fultos.brain import agent_loop
 from fultos.brain.agent_loop import LoopOutcome
 from fultos.brain.llm_client import LLMClient
 from fultos.brain.loop_guard import LoopGuard
+from fultos.core import inbound
 from fultos.core.logger import get_logger
 from fultos.drivers.input import selector, user_activity
+from fultos.security.gate import LOW_TRUST_ACTORS
 from fultos.storage.db import Database
 from fultos.storage.repositories import tasks_repo
 from fultos.tools.base import ToolContext
@@ -100,27 +102,23 @@ class TaskManager:
     def active_task_id(self) -> str | None:
         return self._active_id
 
+    async def control_active(self, action: str) -> bool:
+        guard = self._active_guard
+        if guard is None:
+            return False
+        if action == "stop_task":
+            guard.cancel()
+        else:
+            guard.suspend(action == "pause")
+            await self._emit("agent.paused" if action == "pause" else "agent.resumed",
+                             task_id=self._active_id)
+        return True
+
     def plan_views(self) -> tuple[str, str]:
-        """Return the current redacted plan and its position for owner commands."""
-        ctx = self._active_ctx
-        state = ctx.extra.get("task_state") if ctx else None
-        if not state or not state.steps:
-            return "", ""
-        observed = ctx.extra.get("observation")
-        where = observed.summary() if observed else ""
-        return state.render(where=where), state.position()
+        return inbound.plan_views(self._active_ctx)
 
     def deliver_answer(self, text: str) -> bool:
-        """Give the owner's reply to the newest waiting question."""
-        pending: dict[str, Any] = (
-            self._active_ctx.extra.get("ask_user_pending") if self._active_ctx else None
-        ) or {}
-        if not pending:
-            return False
-        qid = next(reversed(pending))
-        from fultos.tools.meta import ask_user  # core → tools is downward (03 §3)
-
-        return ask_user.resolve(pending, qid, text)
+        return inbound.deliver_answer(self._active_ctx, text)
 
     async def _work(self) -> None:
         while True:
@@ -144,7 +142,7 @@ class TaskManager:
                 await self._llm.begin_task()
             return await agent_loop.run(
                 text, llm=self._llm, registry=self._registry, db=self.db,
-                settings=self.settings, ctx=ctx, guard=guard, task_id=task_id,
+                settings=self.settings, ctx=ctx, guard=guard, task_id=task_id, actor=ctx.actor,
             )
 
         return runner
@@ -158,6 +156,7 @@ class TaskManager:
         self._active_id, self._active_guard = task_id, guard
         ctx = ToolContext(task_id=task_id, settings=self.settings, db=self.db, bus=self.bus,
                           cursor=self.overlay, log=log, drivers=self.desktop,
+                          actor=row["channel"] if row["channel"] in LOW_TRUST_ACTORS else "agent",
                           extra={"offline": row["channel"] == "dev"})
         self._active_ctx = ctx
         token = selector.shutdown_event.set(self._shutdown)

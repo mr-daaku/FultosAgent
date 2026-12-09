@@ -56,3 +56,18 @@ desktop:
   timeout_s: 20
   snapshot_max_rows: 150
   allow_headed: false
+
+link:
+  enabled: false
+  bind: ""                       # automatic LAN adapter
+  port: 8766
+  key_mode: per_start            # per_start | persistent
+  allow_confirm_from_phone: false
+  allow_remote_shutdown: false
+  mirror_to_telegram: false
+  screen: {fps: 8, quality: 55, max_w: 1280, monitor: 0}
+
+voice:
+  stt: {provider: auto, language: auto}
+  mic_enabled: true
+  mic_device: ""

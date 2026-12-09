@@ -31,6 +31,7 @@ HELP = (
     "/screenshot — save a screenshot on the PC\n"
     "/voice on|off — turn PC speech on or off\n"
     "/cursor on|off — show or hide the virtual cursor\n"
+    "/link status|regen|off — manage LAN Link\n"
     "/start — this help"
 )
 QUEUE_BUSY = "Task chal raha hai — queue karun, ya stop karke naya shuru karun?"
@@ -52,6 +53,8 @@ class Deps:
     screenshot: Callable[[], Awaitable[str | None]] | None = None
     voice: Callable[[str], Awaitable[str]] | None = None
     cursor: Callable[[str], Awaitable[str]] | None = None
+    link: Callable[[str], Awaitable[str]] | None = None
+    mirror_link: Callable[[], bool] | None = None
     deliver: Callable[[str], bool] | None = None  # meta.ask_user reply (T1.6)
     is_busy: Callable[[], bool] | None = None
 
@@ -106,9 +109,9 @@ async def command(text: str, deps: Deps) -> list[OutboundEvent]:
         if path:
             return [OutboundEvent(kind="text", text=f"Screenshot saved on the PC.\n{path}")]
         return [OutboundEvent(kind="error", text="Screenshot failed.")]
-    if name in ("/voice", "/cursor"):
+    if name in ("/voice", "/cursor", "/link"):
         option = parts[1].lower() if len(parts) == 2 else ""
-        control = deps.voice if name == "/voice" else deps.cursor
+        control = {"/voice": deps.voice, "/cursor": deps.cursor, "/link": deps.link}[name]
         body = await control(option) if control else f"{name[1:].capitalize()} is unavailable."
         return [OutboundEvent(kind="text", text=body)]
     return [OutboundEvent(kind="text", text=f"Unknown command: {name} — try /start")]
@@ -122,9 +125,11 @@ class Notifier:
         *,
         send_text: Callable[[int, str], Awaitable[int | None]],
         edit_text: Callable[[int, int, str], Awaitable[bool]],
+        mirror_link: Callable[[], bool] | None = None,
     ) -> None:
         self._send_text = send_text
         self._edit_text = edit_text
+        self._mirror_link = mirror_link
         self.chat_id: int | None = None
         self._anchors: dict[str, int] = {}  # task_id → message being edited
         self._last_edit = 0.0
@@ -134,6 +139,12 @@ class Notifier:
         if self.chat_id is None:
             return
         chat = self.chat_id
+        channel = event.data.get("channel")
+        if channel in ("link", "pc_voice", "voice"):
+            if (channel == "link" and self._mirror_link and self._mirror_link()
+                    and event.type in ("task.finished", "task.failed")):
+                await self._finalize(event)
+            return
         if event.type == "task.created":
             mid = await self._send_text(chat, "👀 On it…")
             if mid is not None and event.task_id:

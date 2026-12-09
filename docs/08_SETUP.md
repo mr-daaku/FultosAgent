@@ -184,3 +184,15 @@ apscheduler>=3.10
 Run `python scripts/dev_tool.py task "Downloads"` on the Windows desktop to use
 the same task worker, model routing, gate, tools, and overlay as Telegram. The
 CLI prints tool steps and the recorded outcome. It runs without Telegram polling.
+
+## 12. Link and microphone
+
+Doc 18 lists the Link, screen and microphone defaults. The WebSocket transport
+comes from `uvicorn[standard]`. Link starts off. Use Settings → Link to enable it,
+choose the LAN address, and copy the pairing key. The default port is 8766. The
+firewall button requires the owner's UAC approval. Hotspots can use the Public profile.
+
+Choose a configured audio transcription model in Settings → Models and the STT
+source in Voice. `requirements-voice.txt` lists optional local audio dependencies.
+Phone capture and cloud STT work when Windows has no recording device. See
+`PHONE_TEST.md` for the mock and real phone check sequence.

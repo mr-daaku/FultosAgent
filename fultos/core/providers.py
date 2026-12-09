@@ -90,6 +90,7 @@ def resolve_entries(doc: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str
                 raise ValueError("A model refers to an unknown provider profile.")
             entry.update(profiles[name].model_dump())
         entries.append(entry)
+    routes = {role: name for role, name in routes.items() if role != "asr" or name is not None}
     for role, name in routes.items():
         if not any(row.get("name") == name and row.get("task") == role for row in entries):
             raise ValueError(f"The selected {role} model must be configured for that role.")

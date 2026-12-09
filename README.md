@@ -57,15 +57,23 @@ python main.py
 ```
 Put your cursor image at `assets/cursor.svg`.
 
-Use **+** in the desktop status pill to open model settings. On **Providers**, choose a preset
-or Custom and save the API base URL and key. On **Models**, add the model ID and role. On
-**Default models**, choose Fast, Reasoning, Coding, and Vision separately. The next task uses
-the saved settings. New API keys are stored in Windows Credential Manager.
+Use **+** in the desktop status pill to open Settings. On **Models**, choose a provider,
+enter its API URL and key, and use **Test** to load available model IDs. Add or edit an entry,
+then choose its default role. API keys are stored in Windows Credential Manager.
 
 Drag the grip on the left to move the status pill. **Stop** cancels work and shuts down
 FultosAgent. The pill remembers its position when the agent starts again.
 
 Website links and searches open in Microsoft Edge. Music requests use YouTube in Edge.
+
+## Link and microphone
+
+Link starts off. Enable it in **Settings → Link**, then enter the displayed PC address,
+port and pairing key in the phone app. Use your home Wi-Fi or personal hotspot.
+The **Voice** page configures transcription and the PC push-to-talk input.
+On a PC without an input device, the pill shows **No mic** and phone voice still works.
+Use `/link status`, `/link regen`, and `/link off` from your Telegram chat.
+See [Phone testing](docs/PHONE_TEST.md) for connection and mock-phone steps.
 
 ## Folder map (short)
 `fultos/tools/<category>/<feature>.py` — capabilities • `fultos/brain/` — agent loop & prompts • `fultos/security/` — gate, risk, audit • `fultos/drivers/` — OS access • `fultos/cursor/` — overlay • `fultos/channels/` — Telegram/voice • `fultos/api/` — FastAPI • `fultos/storage/` — SQLite • `tests/` • `docs/`

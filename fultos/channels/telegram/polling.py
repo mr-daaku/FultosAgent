@@ -15,6 +15,7 @@ COMMANDS = [
     BotCommand("screenshot", "save a screenshot on the PC"),
     BotCommand("voice", "turn PC speech on or off"),
     BotCommand("cursor", "show or hide the virtual cursor"),
+    BotCommand("link", "Link status, regenerate key, or disable"),
 ]
 
 

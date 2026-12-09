@@ -21,7 +21,10 @@ FultosAgent/
 ├── config/
 │   ├── settings.yaml               # defaults (agent, cursor, input, storage, channels)
 │   └── permissions.yaml            # per-tool/per-path/per-command rules
-├── docs/                           # specs 01–17, CHANGELOG.md, DECISIONS.md, BENCH.md
+├── docs/                           # specs 01–18, CHANGELOG.md, DECISIONS.md, BENCH.md
+│   ├── 18_LINK_AND_MIC.md          # LAN protocol, PC microphone and desktop UI
+│   ├── PHONE_TEST.md              # real phone acceptance steps
+│   └── screens/                   # synthetic PNGs by view and DPI from ui_snap.py
 ├── data/                           # runtime (gitignored): fultos.db, screenshots/, artifacts/, backups/
 ├── logs/                           # runtime (gitignored): core.log, mouse.log, shell.log …
 ├── scripts/
@@ -31,6 +34,8 @@ FultosAgent/
 │   ├── backup_db.py
 │   ├── dev_tool.py                 # run one tool from CLI
 │   ├── dev_task.py                 # local task runner used by dev_tool.py
+│   ├── mock_phone.py               # Link client CLI, WAV and PNG diagnostics
+│   ├── ui_snap.py                  # repeatable settings and pill screenshots
 │   ├── bench_desktop.py            # native and optional backend comparison
 │   └── setup_models.py             # auto-fill models.json from the live NIM catalog
 ├── fultos/
@@ -41,6 +46,12 @@ FultosAgent/
 │   │   ├── checks.py               # --check items (split from app.py at T1.6)
 │   │   ├── config.py               # loads yaml + .env (pydantic-settings)
 │   │   ├── settings_types.py       # typed application settings sections
+│   │   ├── link_settings.py        # validated Link and Voice defaults
+│   │   ├── link_runtime.py         # local settings, Link lifecycle and audit wiring
+│   │   ├── link_controls.py        # local adapter, port, key mode and firewall actions
+│   │   ├── desktop_status.py       # task and connection status sent to the pill
+│   │   ├── inbound.py              # shared channel intake and task control
+│   │   ├── voice_runtime.py        # PC mic and voice status routing
 │   │   ├── providers.py            # provider profiles and Windows credentials
 │   │   ├── logger.py               # per-category loguru sinks
 │   │   ├── event_bus.py
@@ -99,13 +110,27 @@ FultosAgent/
 │   │   ├── status_pill.py          # desktop status, provider settings and Stop
 │   │   ├── pill_position.py        # drag grip and local monitor position
 │   │   ├── provider_dialog.py      # edit profiles and select models by role
+│   │   ├── pill_link.py            # pairing control and local UI privacy
+│   │   ├── pill_host.py            # assemble local controls and handle overlay messages
 │   │   ├── painter.py              # SVG load + state painting (02 §2)
 │   │   ├── animator.py             # easing, bezier, ripple
 │   │   └── cursor_state.py
+│   ├── link/                       # opt-in LAN WebSocket on its own listener
+│   │   ├── __init__.py
+│   │   ├── protocol.py auth.py session.py server.py netinfo.py
+│   │   ├── screen_stream.py        # capture, compression, pressure and frame metrics
+│   │   ├── view.py                 # viewing lifecycle and local privacy acknowledgement
+│   │   ├── bridge.py               # Link messages and task events
+│   │   └── firewall.py             # owner-initiated Windows firewall action
+│   ├── ui/
+│   │   ├── __init__.py  theme.py  pill_widgets.py  form.py
+│   │   └── settings_window.py  models_page.py  link_page.py  voice_page.py
+│   │       screen_page.py  appearance_page.py  about_page.py  model_editor.py
 │   ├── channels/
 │   │   ├── base.py                 # Channel ABC: start(), stop(), send(OutboundEvent)
 │   │   ├── telegram/   bot.py handlers.py auth.py formatter.py confirm_buttons.py media.py polling.py
-│   │   └── voice/      stt.py tts.py wake_word.py mic_stream.py voice_channel.py   # Phase 3
+│   │   └── voice/      audio_in.py stt.py vad.py mic_pc.py mic_stream.py tts.py
+│   │                   wake_word.py voice_channel.py
 │   ├── api/
 │   │   ├── server.py  schemas.py  deps.py
 │   │   └── routes/     status.py tasks.py control.py tools.py confirm.py memory.py
@@ -133,7 +158,11 @@ FultosAgent/
     │                    drivers/desktop/test_adapter.py
     │                    tools/desktop/test_read_only.py
     │                    test_model_config.py
+    │                    link/test_link_{protocol,auth,session,server,screen_stream,netinfo,firewall}.py
+    │                    channels/voice/test_{audio_in,stt,vad,mic_pc,mic_stream}.py
+    │                    core/test_{link_settings,link_runtime,inbound}.py  ui/test_{pill,settings}.py
     ├── integration/    test_notepad_flow.py test_telegram_flow.py test_telegram_plan.py test_api.py
+    │                    test_link_voice.py
     ├── agent/           test_scenarios.py + scenarios/*.yaml (14 §4 task scripts)
     │                    plan_notepad.yaml recover_from_denied.yaml no_ask_on_obvious.yaml
     └── security/       test_blocklist.py test_injection.py test_auth.py

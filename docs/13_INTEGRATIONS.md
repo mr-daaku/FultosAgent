@@ -25,6 +25,10 @@ Owner chooses actual model ids (e.g. fast = a small/flash model, reasoning = a t
 - Error handler: log + never crash polling; handle `Conflict` (409) by backing off and warning.
 
 ## 3. Speech-to-text (Phase 3) — `whisper_local.py`, NIM ASR via `openai_compat`
+
+Link and PC mic STT follow doc 18. Use PCM16 at 16 kHz, an optional cached
+faster-whisper CPU model, or the configured ASR model's audio transcriptions
+endpoint. The Link listener carries JPEG and PCM on separate binary kinds.
 - Local: `faster-whisper` (model size configurable `tiny|base|small`; `int8` on CPU). Language auto-detect incl. Hindi/English.
 - Remote: ASR model entry from `models.json` (`task: asr`).
 - Interface (`channels/voice/stt.py`): `async def transcribe(audio: bytes|Path, lang: str|None) -> str`.

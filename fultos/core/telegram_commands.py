@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from fultos.channels.base import InboundMessage
 from fultos.channels.telegram.handlers import Deps
+from fultos.core.inbound import submit_inbound
 from fultos.security import gate
 from fultos.storage.repositories import settings_repo
 from fultos.tools.base import ToolContext
@@ -26,15 +27,14 @@ class TelegramCommands:
         return Deps(
             db=app.db, on_inbound=self.submit, status=self.status, plan=self.plan, stop=self.stop,
             screenshot=self.screenshot, voice=app.speaker.command if app.speaker else None,
-            cursor=self.cursor, deliver=app.manager.deliver_answer,
+            cursor=self.cursor, link=self.link, mirror_link=self.mirror_link,
+            deliver=app.manager.deliver_answer,
             is_busy=lambda: app.manager is not None and app.manager.active_task_id() is not None,
         )
 
     async def submit(self, message: InboundMessage) -> None:
         assert self.app.manager is not None
-        await self.app.manager.submit(
-            message.text, channel=message.channel, user_ref=message.user_ref,
-        )
+        await submit_inbound(self.app.manager, message)
 
     async def status(self) -> str:
         app = self.app
@@ -93,3 +93,24 @@ class TelegramCommands:
             await settings_repo.set(app.db, CURSOR_SETTING, visible)
             app.overlay.set_visible(visible)
         return f"Virtual cursor is {self.cursor_status()}."
+
+    def mirror_link(self) -> bool:
+        return bool(self.app.link and self.app.link.config.mirror_to_telegram)
+
+    async def link(self, option: str) -> str:
+        runtime = self.app.link
+        if runtime is None:
+            return "Link unavailable."
+        if option not in ("", "status", "regen", "regenerate", "off", "disable"):
+            return "Use /link status, /link regen, or /link off."
+        if option in ("regen", "regenerate"):
+            if runtime.server.port is None:
+                return "Link is off."
+            await runtime.action("link.regen")
+            return runtime._message or "Pairing key regenerated. Check the status pill."
+        if option in ("off", "disable"):
+            await runtime.action("link.disable")
+        if runtime.server.port is None:
+            return runtime._message or "Link is off."
+        connected = "phone connected" if runtime.server.controller.active else "waiting for phone"
+        return f"Link is on, port {runtime.server.port}, {connected}."

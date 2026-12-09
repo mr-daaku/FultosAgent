@@ -8,6 +8,7 @@ every step. Hitting a limit → loop stops, reports, asks the owner to continue.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import time
@@ -50,6 +51,8 @@ class LoopGuard:
         self.same_screen_steps = 0
         self.repeated_calls = 0
         self._stop: tuple[str, str] | None = None  # (reason, detail)
+        self._resume = asyncio.Event()
+        self._resume.set()
 
     # --- the loop's per-step gate ------------------------------------------
 
@@ -121,6 +124,16 @@ class LoopGuard:
 
     def cancel(self, detail: str = "cancelled by owner") -> None:
         self._set("cancelled", detail)
+        self._resume.set()
+
+    def suspend(self, paused: bool) -> None:
+        if paused:
+            self._resume.clear()
+        else:
+            self._resume.set()
+
+    async def wait_resumed(self) -> None:
+        await self._resume.wait()
 
     def pause(self, detail: str = "paused by owner") -> None:
         self._set("paused", detail)

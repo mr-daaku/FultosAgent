@@ -166,3 +166,9 @@ and explicit Edge or YouTube scrolling use one gated tool call without a model.
 Clamp moves to the current monitor's work area and use primary-screen placement
 when the saved monitor is unavailable. Stop takes the existing shutdown path
 and marks active and queued tasks as cancelled before closing the database.
+
+2026-12-08 L3 — Decode the bounded 16 kHz WAV to float PCM with NumPy before
+calling Whisper. The Python 3.13 wheels install, but faster-whisper 1.2.1 passes
+an obsolete keyword to PyAV 19 when decoding WAV directly. Use at most four CPU
+threads for local transcription. Reserve an unset ASR route in `models.json`
+until a transcription model is configured.

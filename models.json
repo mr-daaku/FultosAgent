@@ -1,4 +1,8 @@
 {
+  "routes": {
+    "asr": null,
+    "fast": "fast-backup"
+  },
   "models": [
     {
       "name": "fast-main",

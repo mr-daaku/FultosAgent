@@ -55,6 +55,18 @@ This is the builder AI's **work order**. Do tasks strictly in order. After each 
 - [x] **T1.11a** Play the first visible YouTube video result in Edge using its accessibility tree, verify player progress, and fix Chromium scroll direction and input. Check playback and scroll on Windows with local screenshots.
 - [x] **T1.12a** Add a movable status pill and a Stop button that shuts down FultosAgent. Check drag, restart position, and shutdown on Windows with local screenshots.
 
+## v0.5.0 — Link and microphone
+
+- [x] **L1** Link WebSocket, HMAC pairing, lockout, one controller, local enable/disable, audit, startup check and mock phone.
+- [x] **L2** JPEG desktop stream, monitor support, capture privacy, backpressure and live metrics.
+- [x] **L3** Phone PCM input, utterances and VAD, configured STT, task intake and replies.
+- [x] **L4** PC microphone discovery, push-to-talk, level test and no-device handling.
+- [x] **L5** LAN addresses, socket self-test and scoped firewall rule with UAC.
+- [x] **L6** Glass status pill, mic and viewing state, transcript bubble, collapse, snap and position.
+- [x] **L7** Settings sidebar, models and keyring, live controls and DPI snapshots.
+- [x] **L8** Link and voice logs, Telegram Link controls, README and changelog.
+- [x] **L9** Windows live acceptance and the real-phone checklist in `PHONE_TEST.md`. See doc 18.
+
 ## PHASE 1 — Core agent completion
 
 - [ ] **T1.10** Confirmation flow: `security/confirmation.py` + `channels/telegram/confirm_buttons.py` (Allow once / Allow for task / Deny, timeout). Replace the T1.2 stub.

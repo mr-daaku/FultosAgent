@@ -90,3 +90,9 @@ See `12_MCP_CONNECTION.md` — tool registry is mirrored as MCP tools when the M
 
 ## 7. Versioning
 API prefix none in v1; add `/v1` when a second client exists. Breaking change → bump `API_VERSION` in `fultos/__init__.py` and log in `docs/CHANGELOG.md`.
+
+## 8. Fultos Link
+
+The phone app uses a separate opt-in WebSocket listener at `ws://<PC_IP>:8766/link`.
+Doc 18 defines its challenge, messages, binary frames, and liveness. Phone tasks enter
+through `InboundMessage` with channel `link`. The local API stays loopback-only.

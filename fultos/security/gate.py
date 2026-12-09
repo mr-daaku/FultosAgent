@@ -29,6 +29,7 @@ log = get_logger("security")
 MODE_THRESHOLD: dict[str, Risk] = {
     "strict": Risk.MEDIUM, "normal": Risk.HIGH, "trusted": Risk.CRITICAL,
 }
+LOW_TRUST_ACTORS = frozenset({"link", "voice", "pc_voice"})
 
 #: absolute / env-var / UNC paths hiding inside any string arg (e.g. a command).
 _PATH_CANDIDATE = re.compile(r"[A-Za-z]:\\[^\s\"']+|%[A-Za-z_]\w*%[^\s\"']*|\\\\[^\s\"']+")
@@ -99,6 +100,9 @@ async def check(
 
     # 2b. args can RAISE the base risk (11 §4 step 2)
     risk = risk_classifier.classify(tool_name, args, base, active)
+    if actor in LOW_TRUST_ACTORS and risk >= Risk.HIGH:
+        return await _decide("deny", "HIGH or CRITICAL requires Telegram or desktop approval",
+                             risk, tool_name, db, actor, task_id, args)
 
     # 4. compare risk vs security.mode (11 §3)
     threshold = MODE_THRESHOLD.get(mode, Risk.HIGH)

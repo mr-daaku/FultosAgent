@@ -1,6 +1,6 @@
 # PC speech uses Windows SAPI through pywin32 in requirements.txt.
 
 # Voice input and live microphone
-# faster-whisper
-# sounddevice
+faster-whisper>=1.2,<2
+sounddevice>=0.5,<1
 # openwakeword
