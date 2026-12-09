@@ -1,9 +1,14 @@
+import asyncio
+from threading import Event
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
+import httpx
 import pytest
 
 from fultos.channels.voice import stt
 from fultos.core.link_settings import SttCfg
+from fultos.integrations.whisper_commands import decode_command
 
 
 async def test_auto_falls_back_to_configured_cloud(monkeypatch) -> None:
@@ -29,3 +34,86 @@ async def test_local_mode_never_sends_audio_to_cloud(monkeypatch) -> None:
     with pytest.raises(stt.SttError) as caught:
         await engine.transcribe(b"\x00\x00")
     assert caught.value.code == "NO_PROVIDER"
+
+
+async def test_all_providers_fail_with_safe_setup_guidance(monkeypatch) -> None:
+    local = Mock()
+    local.available.return_value = True
+    local.transcribe.side_effect = RuntimeError("private-provider-detail")
+    engine = stt.SpeechToText(SttCfg(), local)
+    monkeypatch.setattr(engine, "_routes", lambda: [(Mock(), "test-value")])
+    request = httpx.Request("POST", "https://api.example.com/audio/transcriptions")
+    response = httpx.Response(401, request=request)
+    cloud = AsyncMock(side_effect=httpx.HTTPStatusError("private", request=request,
+                                                      response=response))
+    monkeypatch.setattr(stt, "cloud_transcribe", cloud)
+    assert await engine.probe() == "local"
+    with pytest.raises(stt.SttError) as caught:
+        await engine.transcribe(b"\x01\x00")
+    assert caught.value.code == "NO_PROVIDER"
+    assert engine.available == "none"
+    assert "RuntimeError" in engine.issue and "HTTP 401" in engine.issue
+    assert "Settings > Models" in engine.issue
+    assert "private" not in engine.issue
+
+
+async def test_cancelled_wait_keeps_only_one_native_inference() -> None:
+    started, release = Event(), Event()
+
+    def infer(*_: object) -> tuple[str, str]:
+        started.set()
+        assert release.wait(5)
+        return "Open Notepad", "en"
+
+    local = Mock()
+    local.available.return_value = True
+    local.transcribe.side_effect = infer
+    engine = stt.SpeechToText(SttCfg(provider="local"), local)
+    assert await engine.probe() == "local"
+    waiting = asyncio.create_task(engine.transcribe(b"\x01\x00"))
+    try:
+        assert await asyncio.to_thread(started.wait, 2)
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+        with pytest.raises(stt.SttError, match="finishing the previous recording"):
+            await engine.transcribe(b"\x01\x00")
+        local.transcribe.assert_called_once()
+    finally:
+        release.set()
+        if engine._local_job:
+            await asyncio.wait_for(engine._local_job, 2)
+
+
+async def test_warm_up_only_loads_a_ready_local_model() -> None:
+    local = Mock()
+    engine = stt.SpeechToText(SttCfg(provider="local"), local)
+    await engine.warm_up()
+    local.preload.assert_not_called()
+    local.available.return_value = True
+    assert await engine.probe() == "local"
+    await engine.warm_up()
+    local.preload.assert_called_once_with()
+    local.transcribe.assert_not_called()
+
+
+def test_short_auto_command_uses_one_encoder_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("faster_whisper")
+    tokenizer = Mock()
+    tokenizer.decode.return_value = "गाना चलाओ"
+    monkeypatch.setattr("faster_whisper.tokenizer.Tokenizer", lambda *a, **kw: tokenizer)
+    monkeypatch.setattr("faster_whisper.vad.get_speech_timestamps",
+                        lambda samples: [{"start": 0, "end": samples.size}])
+    model = Mock()
+    model.model.is_multilingual = True
+    model.model.detect_language.return_value = [[("<|hi|>", 0.92)]]
+    model.model.generate.return_value = [SimpleNamespace(
+        sequences_ids=[[1, 2]], scores=[-0.2], no_speech_prob=0.01,
+    )]
+    model.feature_extractor.return_value = np.zeros((80, 3000), dtype=np.float32)
+    pcm = np.zeros(16000, dtype=np.float32)
+    assert decode_command(model, pcm, "auto", "Hinglish") == ("गाना चलाओ", "hi")
+    model.encode.assert_called_once()
+    model.model.detect_language.assert_called_once_with(model.encode.return_value)
+    assert model.model.generate.call_args.args[0] is model.encode.return_value

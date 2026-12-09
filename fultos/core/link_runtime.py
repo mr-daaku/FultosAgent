@@ -32,6 +32,7 @@ class LinkRuntime:
         self.server.on_event = self._audit
         self.server.on_session = self._connected
         self.server.on_message = self._receive
+        self.server.on_bad_media = self._bad_media
         self.server.features = self._features
         self.view = LinkView(self.refresh)
         self.controls = LinkControls(self)
@@ -40,6 +41,7 @@ class LinkRuntime:
         self._message = ""
         self._lock = asyncio.Lock()
         self._closing = False
+        self._applying = False
         self._tasks: set[asyncio.Task[None]] = set()
 
     async def start(self) -> None:
@@ -83,6 +85,7 @@ class LinkRuntime:
             self._message = ""
             try:
                 if action == "link.enable" and self.server.port is None:
+                    await self.controls.scan()
                     if await self.enable():
                         await self._save_enabled(True)
                 elif action == "link.disable":
@@ -98,10 +101,13 @@ class LinkRuntime:
                 elif action == "link.disconnect":
                     await self.server.disconnect()
                 elif action in NETWORK_ACTIONS:
+                    self._applying = action == "link.apply"
                     self._message = await self.controls.run(action, event or {})
             except Exception as exc:  # noqa: BLE001 — keep the local UI alive on keyring/DB errors
                 log.warning(f"Link control failed: {type(exc).__name__}")
                 self._message = "Link control failed. See the Link log."
+            finally:
+                self._applying = False
             self.refresh()
 
     async def enable(self) -> bool:
@@ -126,6 +132,8 @@ class LinkRuntime:
 
     def refresh(self) -> None:
         port, adapter = self.server.port, self.server.adapter
+        if self._applying and port is None:
+            return  # An address apply can briefly restart the listener.
         session = self.server.controller.active
         self.publish({
             **self.controls.panel(),
@@ -157,6 +165,10 @@ class LinkRuntime:
         else:
             await session.send({"t": "error", "code": "UNAVAILABLE",
                                 "msg": "This Link feature is unavailable."})
+
+    async def _bad_media(self, session: Session) -> None:
+        if self.bridge:
+            await self.bridge.bad_media(session)
 
     async def _audit(self, action: str, detail: str) -> None:
         log.info(f"{action} {detail}")

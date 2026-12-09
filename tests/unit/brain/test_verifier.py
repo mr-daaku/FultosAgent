@@ -115,7 +115,11 @@ async def test_loop_requires_check_and_advances_automatically(
         text_reply(state),
         tool_call_reply("meta.done", {"summary": "Premature"}),
         tool_call_reply("meta.wait", {"seconds": 0.01}, call_id="c2"),
-        tool_call_reply("meta.done", {"summary": "Verified Calculator"}, call_id="c3"),
+        tool_call_reply("meta.done", {"summary": "Second step still pending"}, call_id="c3"),
+        tool_call_reply("windows.list_windows", {}, call_id="c4"),
+        tool_call_reply("meta.plan_update", {"step_id": 2, "status": "done",
+                                             "note": "Checked the visible windows."}, "c5"),
+        tool_call_reply("meta.done", {"summary": "Verified Calculator"}, call_id="c6"),
     ])
     goal = "Find Calculator and tell me what you see"
     await tasks_repo.create(env.ctx.db, id="verify", channel="test", input_text=goal)
@@ -126,5 +130,7 @@ async def test_loop_requires_check_and_advances_automatically(
     ]
     saved = await task_plans_repo.get(env.ctx.db, "verify")
     assert saved and saved["state"]["steps"][0]["status"] == "done"
+    assert saved["state"]["steps"][1]["status"] == "done"
     assert "outstanding checks" in llm.calls[2]["messages"][-1]["content"]
     assert "VERIFY: ok" in llm.calls[3]["messages"][-1]["content"]
+    assert "incomplete steps" in llm.calls[4]["messages"][-1]["content"]

@@ -71,3 +71,5 @@ def test_bare_scroll_routes_only_when_edge_has_focus(monkeypatch: pytest.MonkeyP
     direct = simple_tasks.direct_call("upar scroll karo")
     assert direct is not None
     assert direct[0].arguments == {"site": "edge", "amount": -1}
+    page = simple_tasks.direct_call("page ko neeche scrool karo")
+    assert page is not None and page[0].arguments == {"site": "edge", "amount": 1}

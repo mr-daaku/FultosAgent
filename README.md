@@ -65,15 +65,20 @@ Drag the grip on the left to move the status pill. **Stop** cancels work and shu
 FultosAgent. The pill remembers its position when the agent starts again.
 
 Website links and searches open in Microsoft Edge. Music requests use YouTube in Edge.
+Say **song chalao** to play a result, **dusra song bajao** to play a recommendation
+in the existing YouTube tab, or **stop song** to pause it. A named song searches for
+the title. **YouTube par neeche scroll karo** scrolls the page and checks movement.
 
 ## Link and microphone
 
-Link starts off. Enable it in **Settings → Link**, then enter the displayed PC address,
-port and pairing key in the phone app. Use your home Wi-Fi or personal hotspot.
+Link starts off. On your home Wi-Fi or personal hotspot, enable it in **Settings → Link**,
+then click **Show QR to connect phone**. In the phone app, open **Home → Scan & Connect**.
+For manual pairing, enter the displayed PC address, port and key in the phone app.
 The **Voice** page configures transcription and the PC push-to-talk input.
 On a PC without an input device, the pill shows **No mic** and phone voice still works.
 Use `/link status`, `/link regen`, and `/link off` from your Telegram chat.
 See [Phone testing](docs/PHONE_TEST.md) for connection and mock-phone steps.
+For Android client maintenance, see the [AI Studio prompt](docs/MIC_APP_UPDATE_PROMPT.md).
 
 ## Folder map (short)
 `fultos/tools/<category>/<feature>.py` — capabilities • `fultos/brain/` — agent loop & prompts • `fultos/security/` — gate, risk, audit • `fultos/drivers/` — OS access • `fultos/cursor/` — overlay • `fultos/channels/` — Telegram/voice • `fultos/api/` — FastAPI • `fultos/storage/` — SQLite • `tests/` • `docs/`

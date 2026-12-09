@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
 from loguru import logger as _loguru
@@ -67,6 +68,18 @@ _READY = False
 _FILE_SINKS: set[str] = set()
 
 
+def prune_empty_logs(directory: Path) -> int:
+    removed = 0
+    for path in directory.glob("*.log"):
+        try:
+            if not path.is_symlink() and path.is_file() and path.stat().st_size == 0:
+                path.unlink()
+                removed += 1
+        except OSError:
+            continue  # Another process may own the file.
+    return removed
+
+
 def setup_logging(level: str = "INFO", debug: bool = False) -> None:
     """Install sinks: logs/core.log (+ per-category on demand), console when debug.
 
@@ -76,6 +89,7 @@ def setup_logging(level: str = "INFO", debug: bool = False) -> None:
     if _READY:
         return
     paths.ensure_runtime_dirs()
+    removed = prune_empty_logs(paths.LOGS_DIR)
     _LEVEL = "DEBUG" if debug else level.upper()
     _loguru.remove()  # drop loguru's default stderr handler
     _loguru.add(
@@ -84,11 +98,15 @@ def setup_logging(level: str = "INFO", debug: bool = False) -> None:
         level=_LEVEL,
         rotation=ROTATION,
         retention=RETENTION,
-        filter=lambda rec: not rec["extra"].get("category"),
+        delay=True,
+        filter=lambda rec: rec["extra"].get("category") in {None, "core"},
     )
+    _FILE_SINKS.add("core")
     if debug:
         _loguru.add(sys.stderr, format=_format, level="DEBUG", colorize=True)
     _READY = True
+    if removed:
+        _loguru.info(f"Removed {removed} empty log files")
 
 
 def get_logger(category: str) -> Any:
@@ -107,6 +125,7 @@ def get_logger(category: str) -> Any:
             level=_LEVEL,
             rotation=ROTATION,
             retention=RETENTION,
+            delay=True,
             filter=lambda rec: rec["extra"].get("category") == category,
         )
     return _loguru.bind(category=category)

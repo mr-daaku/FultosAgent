@@ -29,7 +29,7 @@ brain/
 ```python
 async def run(task, ctx):
     messages = context_builder.build(task, memory, history)
-    for step in range(settings.agent.max_steps):            # default 40
+    for step in range(settings.agent.max_steps):            # default 15
         loop_guard.check(task)                              # time/token/stuck limits, cancel flag, pause flag
         model = model_router.pick(task, step, last_result)
         reply = await llm_client.chat(model, messages, tools=registry.schemas())
@@ -84,7 +84,7 @@ Router rules: step 0 on complex task (task text > 200 chars or keywords: "plan",
 - **Procedural memory**: successful multi-step workflows can be saved as `kind=procedure` (name + steps) and recalled for similar tasks — speeds repeated work.
 
 ## 7. Budgets and guards (`loop_guard.py`)
-`max_steps=40`, `max_task_seconds=600`, `max_tokens_per_task=200k`, identical-call repetition limit 3, no-progress detector (same screenshot hash 3×). Hitting a limit → stop, report to owner, ask whether to continue.
+`max_steps=15`, `max_task_seconds=600`, `max_tokens_per_task=200k`, identical-call repetition limit 3, no-progress detector (same screenshot hash 3×). Hitting a limit → stop and report verified and unfinished work.
 
 ## 8. Verification
 After actions that should change the screen/file system, `verifier.py` performs cheap checks (window title changed? file exists? process running? screenshot hash differs?) before asking the LLM again — saves tokens.

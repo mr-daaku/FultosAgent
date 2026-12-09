@@ -50,7 +50,7 @@ class Database:
         await self._conn.execute("PRAGMA foreign_keys=ON")
         await self._conn.execute("PRAGMA busy_timeout=5000")
         await self.migrate()
-        log.info(f"database ready: {self.path}")
+        log.debug(f"database ready: {self.path}")
 
     async def close(self) -> None:
         if self._conn is not None:

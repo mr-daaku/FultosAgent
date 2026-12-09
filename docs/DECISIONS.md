@@ -172,3 +172,21 @@ calling Whisper. The Python 3.13 wheels install, but faster-whisper 1.2.1 passes
 an obsolete keyword to PyAV 19 when decoding WAV directly. Use at most four CPU
 threads for local transcription. Reserve an unset ASR route in `models.json`
 until a transcription model is configured.
+
+2026-12-09 F2 — Budget 28 seconds for all STT routes combined so the phone has
+time to receive `TIMEOUT` and idle within 30 seconds. Native Whisper inference
+can outlive its await. Keep only one local inference running and avoid submitting
+its expired result. A working route with no speech yields `NO_SPEECH`. Exhausted
+routes yield `NO_PROVIDER` with sanitized diagnostics and desktop setup guidance.
+
+2026-12-09 F3 — Use the bound LAN address first and list the other discovered
+LAN addresses as fallback hints. The listener still binds one selected interface.
+Refresh an open QR on a same-key address change without renewing its timer.
+When a rebind or regeneration rotates the key, close the card and use the new
+endpoint and key on the next open.
+
+2026-12-09 G1–G3 — Keep up to 32 verified tab visits in the running worker.
+Recheck the Edge tab and address bar before sending browser input. A trailing
+report-only step uses prior tool observations. Active steps need their own
+evidence. Short local voice commands reuse one Whisper encoder pass. Longer
+clips and uncertain recognitions use the standard decoder.

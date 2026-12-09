@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
 from fultos.drivers.windows import edge
 from fultos.tools.base import Risk, Tool, ToolContext, ToolResult, show_intent
+from fultos.tools.browser._navigation import open_page
 
 
 class SearchParams(BaseModel):
@@ -28,10 +28,10 @@ class WebSearch(Tool[SearchParams]):
     async def run(self, args: SearchParams, ctx: ToolContext) -> ToolResult:
         show_intent(ctx)
         try:
-            url = await asyncio.to_thread(edge.open_url, edge.search_url(
-                args.query, youtube=args.site == "youtube",
-            ))
-        except (OSError, ValueError) as exc:
+            youtube = args.site == "youtube"
+            target = edge.search_url(args.query, youtube=youtube)
+            url = await open_page(ctx, target, youtube=youtube)
+        except Exception as exc:  # noqa: BLE001 — a native navigation error is a tool result
             return ToolResult(ok=False, error=f"Could not open search in Microsoft Edge: {exc}")
         return ToolResult(ok=True, data={"browser": "Microsoft Edge", "url": url})
 

@@ -28,6 +28,7 @@ class Player:
     ad: bool
     play_button: Point | None
     skip_button: Point | None
+    paused: bool = False
 
 
 def video_id(url: str) -> str | None:
@@ -73,7 +74,7 @@ def click_result(hwnd: int, query: str, expected_id: str) -> bool:
     return False
 
 
-def click_player(hwnd: int, expected_id: str, action: Literal["play", "skip"]) -> bool:
+def click_player(hwnd: int, expected_id: str, action: Literal["play", "pause", "skip"]) -> bool:
     with uia_walk.automation_thread():
         for doc in _documents(hwnd):
             if video_id(uia_walk._pattern_text(doc, "Value")) != expected_id:
@@ -82,13 +83,16 @@ def click_player(hwnd: int, expected_id: str, action: Literal["play", "skip"]) -
             if root is None:
                 continue
             state = _read_player(root, doc.rectangle)
-            target = state.skip_button if action == "skip" else (
-                state.play_button if not state.playing and not state.ad else None
-            )
+            if action == "skip":
+                target = state.skip_button
+            elif action == "pause":
+                target = state.play_button if state.playing else None
+            else:
+                target = state.play_button if not state.playing and not state.ad else None
             if target:
                 for button in root.descendants(control_type="Button"):
                     classes = button.class_name.split()
-                    matches = ("ytp-play-button" in classes if action == "play" else
+                    matches = ("ytp-play-button" in classes if action != "skip" else
                                any(name.startswith("ytp-skip-ad-button") for name in classes))
                     if matches and _point(button, doc.rectangle) == target:
                         return _invoke(button)
@@ -177,7 +181,8 @@ def _read_player(root: Any, viewport: Any) -> Player:
             if "ytp-progress-bar" in slider.class_name.split():
                 position = _slider_position(slider)
                 break
-    return Player(position, "playing-mode" in classes, ad, play_button, skip_button)
+    return Player(position, "playing-mode" in classes, ad, play_button, skip_button,
+                  bool(classes & {"paused-mode", "ended-mode"}))
 
 
 def _slider_position(slider: Any) -> float | None:

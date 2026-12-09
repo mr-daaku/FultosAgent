@@ -16,12 +16,20 @@
         <feMergeNode in="SourceGraphic"/>
       </feMerge>
     </filter>
+    <linearGradient id="dotColor" x1="16" y1="16" x2="21" y2="21" gradientUnits="userSpaceOnUse">
+  <stop offset="0" stop-color="#ff0000"/>
+  <stop offset="1" stop-color="#ff0000"/>
+</linearGradient>
   </defs>
+
+  <circle cx="19" cy="19" r="1.6" fill="url(#dotColor)"/>
+
   <path d="M7.236 14.1235L10.1904 7.84548C10.9109 6.31427 13.0891 6.31427 13.8096 7.84548L16.764 14.1235C17.6393 15.9835 15.4758 17.7954 13.7983 16.6071L13.156 16.1522C12.4634 15.6616 11.5366 15.6616 10.844 16.1522L10.2017 16.6072C8.52417 17.7954 6.36069 15.9835 7.236 14.1235Z"
         fill="url(#redFill)"
         stroke="url(#redStroke)"
         stroke-width="1.8"
         stroke-linecap="round"
         stroke-linejoin="round"
+        transform="rotate(-45 12 12)"
         filter="url(#glow)"/>
 </svg>

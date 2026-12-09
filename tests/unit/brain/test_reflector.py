@@ -61,10 +61,13 @@ async def test_after_two_failures_reflect_and_escalate(
         tool_call_reply("files.read_file", {"path": str(tmp_path / "bad2.txt")}, call_id="b"),
         text_reply(advice),
         tool_call_reply("meta.wait", {"seconds": 0.01}, call_id="c"),
+        tool_call_reply("windows.list_windows", {}, "observe"),
+        tool_call_reply("meta.plan_update", {"step_id": 2, "status": "done",
+                                             "note": "Checked the window list."}, "updated"),
         tool_call_reply("meta.done", {"summary": "Calculator verified"}, call_id="d"),
     ])
     outcome = await _run("Check Calculator and report", llm, db, plan=True)
-    assert outcome.status == "done" and outcome.steps == 4
+    assert outcome.status == "done" and outcome.steps == 6
     assert llm.calls[3]["role"] == "reasoning"
     assert "files.read_file" in llm.calls[3]["messages"][1]["content"]
     assert llm.calls[4]["escalate"]

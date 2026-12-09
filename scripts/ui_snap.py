@@ -30,13 +30,14 @@ def demo_models() -> dict:
     ], "routes": {"fast": "Desk fast", "reasoning": "Desk reasoning", "vision": "Desk vision"}}
 
 
-def render(output: Path, scale: int) -> None:
+def render(output: Path, scale: int, *, link_only: bool = False) -> None:
     os.environ["QT_SCALE_FACTOR"] = str(scale / 100)
     from PySide6.QtCore import QSettings
     from PySide6.QtWidgets import QApplication
 
     from fultos.core import providers
     from fultos.cursor.status_pill import StatusPill
+    from fultos.ui.pairing_card import PairingCard
     from fultos.ui.settings_window import SettingsWindow
 
     providers.read_document = demo_models
@@ -57,7 +58,7 @@ def render(output: Path, scale: int) -> None:
             "error": {"agent": "error", "telegram": "offline", "mic": "mic unavailable"},
             "collapsed": {},
         }
-        for name, values in states.items():
+        for name, values in (() if link_only else states.items()):
             pill.set_status({"agent": "ready", "telegram": "connected", "mic": "no mic",
                              "task": "", "step": "", "link": {}, **values})
             if name == "collapsed":
@@ -65,31 +66,45 @@ def render(output: Path, scale: int) -> None:
             app.processEvents()
             if not pill.grab().save(str(output / f"pill-{name}-{scale}.png")):
                 raise OSError(f"Could not save pill state {name}")
-        pill.toggle_collapsed()
+        if pill.collapsed:
+            pill.toggle_collapsed()
         window = SettingsWindow(pill)
         window.update_state({"link": LINK, "voice": VOICE})
         window.show()
         for index, (name, _, _) in enumerate(window.pages):
+            if link_only and name != "Link":
+                continue
             window.select(index)
             app.processEvents()
             if not window.grab().save(str(output / f"settings-{name.lower()}-{scale}.png")):
                 raise OSError(f"Could not save Settings page {name}")
+        card = PairingCard(pill, pc_name="Demo PC")
+        card.show_for({**LINK, "adapters": [*LINK["adapters"],
+                                           {"name": "Ethernet", "ip": "10.0.0.20"}]})
+        app.processEvents()
+        if not card.isVisible() or not card.grab().save(str(output / f"link-qr-{scale}.png")):
+            raise OSError("Could not save the pairing card")
+        card.close()
         window.close()
         pill.close()
-    print(f"Rendered nine pill states and six settings pages at {scale}%.")
+    views = "Link Settings and pairing QR" if link_only else "pill, Settings and pairing QR"
+    print(f"Rendered {views} at {scale}%.")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("docs/screens"))
     parser.add_argument("--scale", type=int, choices=(100, 125, 150))
+    parser.add_argument("--link-only", action="store_true")
     args = parser.parse_args()
     if args.scale:
-        render(args.output, args.scale)
+        render(args.output, args.scale, link_only=args.link_only)
     else:
+        flags = ["--link-only"] if args.link_only else []
         for scale in (100, 125, 150):
-            subprocess.run([sys.executable, str(Path(__file__).resolve()),
-                            "--output", str(args.output), "--scale", str(scale)], check=True)
+            command = [sys.executable, str(Path(__file__).resolve()), "--output", str(args.output),
+                       "--scale", str(scale), *flags]
+            subprocess.run(command, check=True)
 
 
 if __name__ == "__main__":

@@ -13,12 +13,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from fultos.link.pairing import pairing_endpoint
 from fultos.link.protocol import Json
 from fultos.ui.form import form_for, number
 
 
 class LinkPage(QWidget):
     action = Signal(str, dict)
+    qr_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -38,6 +40,9 @@ class LinkPage(QWidget):
         self.mode.addItem("Keep key on this PC", "persistent")
         self.mirror = QCheckBox("Mirror replies to Telegram")
         self.copy = QPushButton("Copy")
+        self.show_qr = QPushButton("Show QR to connect phone")
+        self.show_qr.setProperty("pairing-action", True)
+        self.show_qr.clicked.connect(self.qr_requested)
         self.regen = QPushButton("Regenerate")
         self.disconnect = QPushButton("Disconnect")
         self.toggle.clicked.connect(self._toggle)
@@ -51,6 +56,7 @@ class LinkPage(QWidget):
         firewall = QPushButton("Allow LAN access")
         firewall.clicked.connect(lambda: self.action.emit("link.firewall", {}))
         form.addRow(self.toggle, self.address)
+        form.addRow(self.show_qr)
         form.addRow("Pairing key", self._row(self.key, self.copy, self.regen))
         form.addRow(self.device, self.disconnect)
         form.addRow("LAN address", self.bind)
@@ -84,6 +90,8 @@ class LinkPage(QWidget):
         self.device.setText(device)
         self.feedback.setText(state.get("message", ""))
         self.copy.setEnabled(active)
+        self.show_qr.setEnabled(bool(active and state.get("key")
+                                     and pairing_endpoint(state.get("address") or "")))
         self.regen.setEnabled(active)
         self.disconnect.setEnabled(bool(state.get("device")))
         profile = tuple(state.get(k) for k in ("adapters", "bind", "port", "key_mode",

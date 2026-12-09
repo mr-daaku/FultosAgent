@@ -51,11 +51,11 @@ async def run(
     await guard.wait_resumed()
     if stop := guard.check(0, tokens=_tokens(llm)):
         return _stopped(stop, guard, 0, llm)
-    state = await loop_steps.init_state(ctx, task_text)
+    state = await loop_steps.init_state(ctx, task_text, guard.max_steps)
     mode = getattr(getattr(settings, "security", None), "mode", "normal")
     if direct := direct_call(task_text):
         call, summary = direct
-        env = Evidence(ctx, registry, llm, await orientation.observe(ctx))
+        env = Evidence(ctx, registry, llm, orientation.Observation())
         await guard.wait_resumed()
         if stop := guard.check(0, tokens=_tokens(llm)):
             return _stopped(stop, guard, 0, llm, state)
@@ -87,6 +87,7 @@ async def run(
         if stop:
             return _stopped(stop, guard, steps, llm, state)
         steps = step + 1
+        state.iteration_count = steps
         observed = await orientation.observe(ctx, depth)
         ctx.extra["observation"] = observed
         current = state.current()
@@ -106,11 +107,18 @@ async def run(
             return _stopped(stop, guard, steps, llm, state)
         books = playbooks.retrieve(task_text, observed.apps) if state.steps else ()
         block = state.render(where=observed.summary(), hints=books[0].label() if books else "")
-        notes = "\n\n".join(filter(None, (observed.ui_context(), playbooks.render(books))))
+        notes = "\n\n".join(filter(None, (
+            observed.ui_context(), playbooks.render(books),
+            context_builder.browser_context(ctx.extra.get("browser_tabs"), task_text),
+            context_builder.prior_observations(state.previous_observations()),
+        )))
         outgoing = context_builder.with_task_state(messages, block, notes)
+        allowed = [item for item in tools if item["function"]["name"] == "meta.done"] if (
+            state.steps and current is None
+        ) else tools
         try:
             reply = await llm.chat(
-                outgoing, task_text=task_text, step=step, tools=tools,
+                outgoing, task_text=task_text, step=step, tools=allowed,
                 failures=guard.failures, needs_image=image_pending,
                 role="fast" if recovery else None,
                 escalate=bool(recover and guard.failures >= recover.reflect_after_failures),
@@ -125,10 +133,11 @@ async def run(
             if not loop_steps.outstanding_checks(ctx):
                 summary = with_evidence(ctx, reply.text or "(empty reply)")
                 return _finish("done", summary, steps, guard, llm)
-            guard.note_call("final reply before verification", {})
+            guard.note_call("final reply before verification", {}, stop_on_repeat=not recovery)
             messages.extend([context_builder.assistant_message(reply), {
-                "role": "user", "content": "Continue. The current plan check is outstanding.",
+                "role": "user", "content": "Continue. The current plan step is still incomplete.",
             }])
+            await loop_steps.save_state(ctx, state)
             continue
         messages.append(context_builder.assistant_message(reply))
 
@@ -160,6 +169,8 @@ async def run(
 
         if done_summary is not None:
             return _finish("done", with_evidence(ctx, done_summary), steps, guard, llm)
+        if steps == guard.max_steps and state.steps and state.current() is None:
+            return _finish("done", with_evidence(ctx, state.steps[-1].result), steps, guard, llm)
         depth = "ui" if needs_visual_check(executed) else "light"
         screen = getattr(settings, "screen", None)
         if getattr(screen, "share_with_models", False) and depth == "ui" and not observed.outline:

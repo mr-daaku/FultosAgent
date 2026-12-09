@@ -21,6 +21,18 @@ class PlanStep:
     status: StepStatus = "pending"
     attempts: int = 0
     note: str = ""
+    result: str = ""
+
+
+@dataclass(slots=True)
+class ActionRecord:
+    step_id: int | None
+    intent: str
+    action: str
+    arguments: dict[str, Any]
+    observation: str
+    verification: str
+    ok: bool
 
 
 @dataclass(slots=True)
@@ -33,6 +45,9 @@ class TaskState:
     last_result: str = ""
     replans: int = 0
     verify_failures: int = 0
+    iteration_count: int = 0
+    max_iterations: int = 15
+    history: list[ActionRecord] = field(default_factory=list)
 
     def current(self) -> PlanStep | None:
         return next((step for step in self.steps if step.status not in FINISHED), None)
@@ -59,6 +74,17 @@ class TaskState:
     def record(self, action: str, result: str) -> None:
         self.last_action = action
         self.last_result = result
+
+    def has_evidence(self, step_id: int | None = None) -> bool:
+        for item in reversed(self.history):
+            if not item.action.startswith("meta.") and (step_id is None or item.step_id == step_id):
+                return item.ok and not item.verification.startswith("VERIFY: uncertain")
+        return False
+
+    def previous_observations(self) -> str:
+        rows = [f"Step {entry.step_id or '—'} {entry.action}: {entry.observation[:240]}"
+                for entry in self.history[-10:-3]]
+        return "\n".join(rows).replace("<", "‹").replace(">", "›")
 
     def checklist(self) -> str:
         """Bounded owner-facing plan for a single Telegram progress message."""
@@ -87,14 +113,15 @@ class TaskState:
             "assumptions": self.assumptions.copy(),
             "steps": [
                 {key: val for key, val in asdict(step).items()
-                 if key not in ("status", "attempts", "note")}
+                 if key not in ("status", "attempts", "note", "result")}
                 for step in self.steps
             ],
         }
 
     @classmethod
     def from_dict(cls, saved: dict[str, Any]) -> TaskState:
-        return cls(**{**saved, "steps": [PlanStep(**row) for row in saved.get("steps", [])]})
+        return cls(**{**saved, "steps": [PlanStep(**row) for row in saved.get("steps", [])],
+                      "history": [ActionRecord(**row) for row in saved.get("history", [])]})
 
     def render(self, *, where: str = "", hints: str = "", max_attempts: int = 3) -> str:
         """Keep the block below the token budget using a conservative UTF-8 byte cap."""

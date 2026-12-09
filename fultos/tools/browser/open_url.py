@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
-
 from pydantic import BaseModel, Field
 
-from fultos.drivers.windows import edge
+from fultos.drivers.windows.edge_tabs import is_youtube
 from fultos.tools.base import Risk, Tool, ToolContext, ToolResult, show_intent
+from fultos.tools.browser._navigation import open_page
 
 
 class UrlParams(BaseModel):
@@ -23,8 +22,8 @@ class OpenUrl(Tool[UrlParams]):
     async def run(self, args: UrlParams, ctx: ToolContext) -> ToolResult:
         show_intent(ctx)
         try:
-            url = await asyncio.to_thread(edge.open_url, args.url)
-        except (OSError, ValueError) as exc:
+            url = await open_page(ctx, args.url, youtube=is_youtube(args.url))
+        except Exception as exc:  # noqa: BLE001 — a native navigation error is a tool result
             return ToolResult(ok=False, error=f"Could not open Microsoft Edge: {exc}")
         return ToolResult(ok=True, data={"browser": "Microsoft Edge", "url": url})
 

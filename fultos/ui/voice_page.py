@@ -71,7 +71,8 @@ class VoicePage(QWidget):
         self.meter.setValue(data.get("level", 0))
         state = str(data.get("state", "off"))
         mic = "No microphone found." if state == "no mic" else f"Microphone {state}."
-        self.status.setText(f"{mic} STT: {data.get('available', 'none')}.")
+        speech = data.get("issue") or f"STT: {data.get('available', 'none')}."
+        self.status.setText(f"{mic}\n{speech}")
 
     def _save(self) -> None:
         self.action.emit("voice.configure", {"values": {

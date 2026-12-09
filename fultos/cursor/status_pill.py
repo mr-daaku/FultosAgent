@@ -46,7 +46,8 @@ class StatusPill(QFrame):
         self.grip.collapsed.connect(self.toggle_collapsed)
         self.link = PillLink()
         self.link.setStyleSheet(theme.button())
-        self.link.action.connect(lambda name: self.ui_action.emit(name, {}))
+        self.link.action.connect(lambda name: self.host.forward(name, {}))
+        self.link.qr_requested.connect(self.host.open_pairing)
         self.link.protected.connect(lambda ticket: self.ui_action.emit(
             "link.protected", {"ticket": ticket},
         ))
@@ -116,7 +117,8 @@ class StatusPill(QFrame):
         chip(self.bot, "Bot", {"connected": theme.OK, "connecting": theme.WARN}
              .get(telegram, theme.ERROR))
         self.bot.setToolTip(f"Telegram {telegram}")
-        self.mic.update_state(str(self.values.get("mic")), int(self.values.get("level", 0)))
+        issue = self.values.get("voice", {}).get("issue", "")
+        self.mic.update_state(str(self.values.get("mic")), int(self.values.get("level", 0)), issue)
         self.step.setText(str(self.values.get("step", "")).removeprefix("step "))
         state = str(self.values.get("agent"))
         label, dot = {

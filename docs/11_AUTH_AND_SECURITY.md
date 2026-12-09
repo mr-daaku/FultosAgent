@@ -26,6 +26,9 @@ This agent can control a whole PC. Security is a core feature, not an add-on. Ev
 - **Link and voice tasks** are lower trust. Only Telegram or the desktop can
   authorize HIGH or CRITICAL actions. The current gate denies those actions from
   these sources until the trusted confirmation flow exists.
+- **Pairing QR** contains the secret key. The desktop displays it only on demand
+  for up to 60 seconds and closes it on key rotation or when Link turns off.
+  Keep copied pairing links private. Never log the QR payload or the key.
 
 ## 3. Risk levels (`tools/base.py::Risk`)
 | Level | Meaning | Examples | Default policy (`mode: normal`) |

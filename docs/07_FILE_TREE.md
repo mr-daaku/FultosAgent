@@ -24,6 +24,8 @@ FultosAgent/
 ├── docs/                           # specs 01–18, CHANGELOG.md, DECISIONS.md, BENCH.md
 │   ├── 18_LINK_AND_MIC.md          # LAN protocol, PC microphone and desktop UI
 │   ├── PHONE_TEST.md              # real phone acceptance steps
+│   ├── 19_TASK_EXECUTION.md        # browser follow-ups, execution, voice and logs
+│   ├── MIC_APP_UPDATE_PROMPT.md     # Android follow-up prompt for the owner
 │   └── screens/                   # synthetic PNGs by view and DPI from ui_snap.py
 ├── data/                           # runtime (gitignored): fultos.db, screenshots/, artifacts/, backups/
 ├── logs/                           # runtime (gitignored): core.log, mouse.log, shell.log …
@@ -62,8 +64,8 @@ FultosAgent/
 │   ├── brain/                      # see 06_AGENT.md and 17_AGENT_INTELLIGENCE.md
 │   │   ├── agent_loop.py  context_builder.py  llm_client.py  model_router.py
 │   │   ├── planner.py  memory.py  compaction.py  loop_guard.py  verifier.py  verification_checks.py
-│   │   ├── task_state.py  orientation.py  reflector.py  loop_steps.py  playbooks.py
-│   │   ├── recovery.py  ask_policy.py  loop_outcome.py  simple_tasks.py
+│   │   ├── task_state.py  orientation.py  reflector.py  loop_steps.py  plan_hooks.py  playbooks.py
+│   │   ├── recovery.py  ask_policy.py  loop_outcome.py  simple_tasks.py  media_intent.py
 │   │   ├── playbooks/  open-app-and-verify.md notepad-write-save.md save-as-dialog.md
 │   │   │              explorer-open-folder.md edge-search-and-open.md youtube-play-first-result.md
 │   │   │              calculator-basic.md windows-settings-navigate.md
@@ -92,7 +94,8 @@ FultosAgent/
 │   │   │               delete_file.py search_files.py zip_files.py
 │   │   ├── system/     volume.py brightness.py clipboard_get.py clipboard_set.py notify.py
 │   │   │               lock_screen.py power.py system_info.py
-│   │   ├── browser/    open_url.py web_search.py play_youtube.py scroll_page.py download_file.py
+│   │   ├── browser/    open_url.py web_search.py play_youtube.py youtube_control.py scroll_page.py
+│   │   │               _player.py _navigation.py download_file.py
 │   │   ├── memory/     remember.py recall.py forget.py
 │   │   ├── schedule/   add_schedule.py list_schedules.py remove_schedule.py
 │   │   ├── desktop/    __init__.py _common.py snapshot.py find.py get.py click.py set_value.py
@@ -102,6 +105,7 @@ FultosAgent/
 │   │   ├── input/      base.py uia_driver.py postmsg_driver.py sendinput_driver.py selector.py user_activity.py
 │   │   ├── screen/     capture.py monitors.py diff.py ocr_engine.py
 │   │   ├── windows/    win_api.py win_state.py uia_walk.py processes.py speech.py start_menu.py edge.py youtube.py known_folders.py open_paths.py
+│   │   │               edge_tabs.py edge_tab_input.py youtube_sidebar.py edge_scroll.py
 │   │   ├── desktop/    __init__.py agent_desktop.py envelope.py refs.py
 │   │   └── shell/      powershell.py cmd.py
 │   ├── cursor/
@@ -118,12 +122,16 @@ FultosAgent/
 │   ├── link/                       # opt-in LAN WebSocket on its own listener
 │   │   ├── __init__.py
 │   │   ├── protocol.py auth.py session.py server.py netinfo.py
+│   │   ├── pairing.py              # validated local pairing URI
 │   │   ├── screen_stream.py        # capture, compression, pressure and frame metrics
 │   │   ├── view.py                 # viewing lifecycle and local privacy acknowledgement
 │   │   ├── bridge.py               # Link messages and task events
+│   │   ├── audio_receiver.py       # recording input validation and end metrics
+│   │   ├── phone_status.py         # rate-limited phone status and terminal idle updates
 │   │   └── firewall.py             # owner-initiated Windows firewall action
 │   ├── ui/
 │   │   ├── __init__.py  theme.py  pill_widgets.py  form.py
+│   │   ├── qr_code.py  pairing_card.py
 │   │   └── settings_window.py  models_page.py  link_page.py  voice_page.py
 │   │       screen_page.py  appearance_page.py  about_page.py  model_editor.py
 │   ├── channels/
@@ -138,7 +146,7 @@ FultosAgent/
 │   ├── scheduler/      scheduler.py watcher_runner.py
 │   ├── mcp/            client.py server.py bridge.py
 │   ├── integrations/   nvidia_nim.py openai_compat.py tool_calls.py edge_tts_provider.py
-│   │                   whisper_local.py telegram_files.py
+│   │                   whisper_local.py whisper_commands.py telegram_files.py
 │   ├── storage/
 │   │   ├── db.py  migrations/001_init.sql  migrations/002_task_plans.sql
 │   │   └── repositories/ tasks_repo.py steps_repo.py messages_repo.py memories_repo.py
@@ -159,10 +167,15 @@ FultosAgent/
     │                    tools/desktop/test_read_only.py
     │                    test_model_config.py
     │                    link/test_link_{protocol,auth,session,server,screen_stream,netinfo,firewall}.py
+    │                    link/test_link_pairing.py  ui/test_pairing_card.py
+    │                    brain/test_media_intent.py  drivers/windows/test_edge_tabs.py
+    │                    tools/browser/test_youtube_control.py  test_log_retention.py
     │                    channels/voice/test_{audio_in,stt,vad,mic_pc,mic_stream}.py
     │                    core/test_{link_settings,link_runtime,inbound}.py  ui/test_{pill,settings}.py
     ├── integration/    test_notepad_flow.py test_telegram_flow.py test_telegram_plan.py test_api.py
     │                    test_link_voice.py
+    │                    test_link_audio.py
+    │                    test_execution_recovery.py
     ├── agent/           test_scenarios.py + scenarios/*.yaml (14 §4 task scripts)
     │                    plan_notepad.yaml recover_from_denied.yaml no_ask_on_obvious.yaml
     └── security/       test_blocklist.py test_injection.py test_auth.py

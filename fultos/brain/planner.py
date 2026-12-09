@@ -31,10 +31,10 @@ SINGLE = re.compile(
 )
 ACTION = re.compile(
     r"\b(?:open|launch|close|start|save|write|rename|delete|move|click|play|search|"
-    r"show|run|copy|paste|send|install|kholo|khol|likho|batao|chalao|karo|kar|do)\b"
+    r"show|run|read|list|copy|paste|send|install|scroll|kholo|khol|likho|batao|chalao|karo|kar|do)\b"
 )
 QUESTION = re.compile(r"(?:what|who|how|why|when|where|kya|kaun|kyun|kab|kaise)\b")
-JSON_FENCE = re.compile(r"```(?:json)?\s*(\{.*\})\s*```", re.IGNORECASE | re.DOTALL)
+JSON_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.IGNORECASE | re.DOTALL)
 CHECK_ARGUMENTS = {
     "window_title_contains": ("value",), "window_exists": ("process",),
     "process_running": ("process",), "file_exists": ("path",),
@@ -74,6 +74,11 @@ def needs_plan(text: str) -> bool:
     if requested_app(text) or requested_url(text):
         return False
     return not (len(text) <= 100 and QUESTION.match(text) and not ACTION.search(text))
+
+
+def requires_tools(text: str) -> bool:
+    text = text.casefold().strip()
+    return bool(ACTION.search(text) and not QUESTION.match(text))
 
 
 async def make_plan(
@@ -145,7 +150,10 @@ async def _request(
 
 def _parse(text: str, minimum: int, maximum: int) -> Draft:
     fenced = JSON_FENCE.fullmatch(text.strip())
-    draft = Draft.model_validate_json(fenced[1] if fenced else text)
+    payload = json.loads(fenced[1] if fenced else text)
+    if isinstance(payload, list):
+        payload = {"kind": "task", "steps": payload}
+    draft = Draft.model_validate(payload)
     if draft.kind == "task":
         steps: list[StepDraft] = []
         for row in draft.steps:
@@ -158,11 +166,8 @@ def _parse(text: str, minimum: int, maximum: int) -> Draft:
                 else:
                     row.check = check.model_dump(exclude_defaults=True)
             if steps and row.check and steps[-1].check == row.check:
-                previous = steps[-1]
-                previous.goal = f"{previous.goal}. {row.goal}"[:300]
-                previous.how = f"{previous.how}. Then {row.how}"[:1000]
-            else:
-                steps.append(row)
+                row.check = None
+            steps.append(row)
         draft.steps = steps
         ids = [step.id for step in draft.steps]
         if not minimum <= len(ids) <= maximum or len(ids) != len(set(ids)):

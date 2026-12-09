@@ -4,6 +4,7 @@ import pytest
 
 from fultos.drivers.windows import youtube
 from fultos.tools.base import ToolContext
+from fultos.tools.browser import _player
 from fultos.tools.browser import play_youtube as play
 
 VIDEO = "aB1cD2eF3-_"
@@ -45,8 +46,8 @@ async def test_stationary_playhead_does_not_count_as_success(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ticks = iter(range(0, 100, 5))
-    monkeypatch.setattr(play, "monotonic", lambda: next(ticks))
-    monkeypatch.setattr(play, "POLL_SECONDS", 0)
+    monkeypatch.setattr(_player, "monotonic", lambda: next(ticks))
+    monkeypatch.setattr(_player, "POLL_SECONDS", 0)
     monkeypatch.setattr(youtube, "player",
                         lambda hwnd, video_id: youtube.Player(12, True, False, None, None))
     with pytest.raises(RuntimeError, match="timer did not advance"):
@@ -54,8 +55,8 @@ async def test_stationary_playhead_does_not_count_as_success(
 
 
 async def test_pointer_refuses_to_click_a_covered_window(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(play.user_activity, "wait_until_idle", lambda: True)
-    monkeypatch.setattr(play.win_api, "foreground_window", lambda: 42)
-    monkeypatch.setattr(play.selector, "window_at", lambda x, y: 123)
+    monkeypatch.setattr(_player.user_activity, "wait_until_idle", lambda: True)
+    monkeypatch.setattr(_player.win_api, "foreground_window", lambda: 42)
+    monkeypatch.setattr(_player.selector, "window_at", lambda x, y: 123)
     with pytest.raises(RuntimeError, match="covered"):
         await play._pointer(ToolContext(), 42, (3, 4), "Play video")

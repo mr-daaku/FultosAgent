@@ -59,6 +59,9 @@ QPushButton:hover {{ border-color: {ACCENT_LIGHT}; }}
 QPushButton:disabled {{ color: {TEXT_MUTED}; background: {NEUTRAL}; }}
 QPushButton[nav="true"] {{ text-align: left; background: transparent; border-color: transparent; }}
 QPushButton[nav="true"]:checked {{ background: {PRIMARY_DEEP}; border-color: {BORDER}; }}
+QPushButton[pairing-action="true"] {{ min-height: 42px; }}
+QPushButton[pairing-action="true"]:enabled {{ background: {gradient(PRIMARY, PRIMARY_DEEP)};
+                                            font-weight: 700; }}
 QLineEdit, QComboBox, QSpinBox {{ background: {BG_DEEP}; border: 1px solid {BORDER};
                                   border-radius: 8px; min-height: 34px; padding: 0 8px; }}
 QLineEdit {{ placeholder-text-color: {TEXT_MUTED}; }}

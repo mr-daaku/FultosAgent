@@ -77,7 +77,7 @@ Allowed `task` values: `fast, reasoning, coding, vision, embedding, asr, tts`.
 ## 6. `config/settings.yaml` (defaults to create)
 ```yaml
 agent:
-  max_steps: 40
+  max_steps: 15
   max_task_seconds: 600
   max_parallel_tasks: 1
   quiet_hours: ""
@@ -168,7 +168,7 @@ mcp>=1.2
 apscheduler>=3.10
 # Phase 3 (voice) — keep in requirements-voice.txt
 # faster-whisper, edge-tts, sounddevice, openwakeword
-# dev: requirements-dev.txt → pytest, pytest-asyncio, pytest-cov, ruff, mypy, respx
+# dev: requirements-dev.txt → pytest, pytest-asyncio, pytest-cov, ruff, mypy, respx, OpenCV
 ```
 
 ## 10. Common setup problems
@@ -194,5 +194,7 @@ firewall button requires the owner's UAC approval. Hotspots can use the Public p
 
 Choose a configured audio transcription model in Settings → Models and the STT
 source in Voice. `requirements-voice.txt` lists optional local audio dependencies.
+`segno` in `requirements.txt` renders the pairing QR locally. OpenCV in the dev
+requirements is used to check QR decoding in tests.
 Phone capture and cloud STT work when Windows has no recording device. See
 `PHONE_TEST.md` for the mock and real phone check sequence.

@@ -1,7 +1,7 @@
 # FultosAgent default settings (config/settings.yaml)
 # Layers: config/settings.yaml -> config/permissions.yaml -> .env -> env vars
 agent:
-  max_steps: 40
+  max_steps: 15
   max_task_seconds: 600
   max_parallel_tasks: 1
   progress_mode: plan             # off | key_steps | every_step | plan

@@ -40,6 +40,16 @@ async def test_no_action_before_auth(server) -> None:
     assert link.controller.active is None
 
 
+async def test_oversize_audio_still_closes_session(server) -> None:
+    _, key, url = server
+    async with connect(url) as client:
+        assert (await pair(client, key, "phone"))["t"] == "ready"
+        await client.send(protocol.HEADER.pack(2, 0, 0) + bytes(protocol.MAX_AUDIO + 1))
+        assert protocol.read_json(await client.recv())["code"] == "TOO_LARGE"
+        await client.wait_closed()
+        assert client.close_code == 1009
+
+
 async def test_controller_busy_and_same_device_replaces(server) -> None:
     link, key, url = server
     async with connect(url) as first, connect(url) as second, connect(url) as replacement:

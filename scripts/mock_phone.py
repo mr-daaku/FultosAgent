@@ -41,7 +41,9 @@ async def keepalive(socket: ClientConnection) -> None:
         await asyncio.sleep(5)
 
 
-async def send_wav(socket: ClientConnection, filename: Path, language: str) -> None:
+async def send_wav(
+    socket: ClientConnection, filename: Path, language: str, case: str = "aligned",
+) -> None:
     with wave.open(str(filename), "rb") as reader:
         if (reader.getframerate(), reader.getnchannels(), reader.getsampwidth()) != (16000, 1, 2):
             raise ValueError("WAV must be PCM16 mono at 16 kHz.")
@@ -53,12 +55,19 @@ async def send_wav(socket: ClientConnection, filename: Path, language: str) -> N
         "t": "audio.start", "utt": utterance, "rate": 16000, "ch": 1,
         "fmt": "s16le", "mode": "hold", "lang": language,
     }))
-    for offset in range(0, len(pcm), 3200):
-        chunk = pcm[offset:offset + 3200]
-        await socket.send(protocol.pack_audio(offset // 3200, chunk, last=offset+3200 >= len(pcm)))
+    seq = offset = 0
+    while offset < len(pcm):
+        size = 3199 if case == "odd-split" and offset == 0 else 3200
+        chunk = pcm[offset:offset + size]
+        offset += len(chunk)
+        await socket.send(protocol.pack_audio(seq, chunk, last=offset == len(pcm)
+                                              and case != "empty-last"))
+        seq += 1
         await asyncio.sleep(len(chunk) / 32000)
-    await socket.send(protocol.encode_json({"t": "audio.stop", "utt": utterance,
-                                            "reason": "released"}))
+    if case == "empty-last":
+        await socket.send(protocol.pack_audio(seq, b"", last=True))
+    reason = "cancel" if case == "cancel" else "released"
+    await socket.send(protocol.encode_json({"t": "audio.stop", "utt": utterance, "reason": reason}))
 
 
 class Frames:
@@ -106,7 +115,7 @@ async def run_phone(args: argparse.Namespace, key: str, device_id: str) -> int:
         if args.text:
             await socket.send(protocol.encode_json({"t": "text", "text": args.text, "lang": "en"}))
         if args.wav:
-            tasks.append(asyncio.create_task(send_wav(socket, args.wav, args.lang)))
+            tasks.append(asyncio.create_task(send_wav(socket, args.wav, args.lang, args.wav_case)))
         started = monotonic()
         elapsed = False
         try:
@@ -169,6 +178,8 @@ def main() -> int:
     parser.add_argument("--quality", type=int, default=55)
     parser.add_argument("--max-w", type=int, default=1280)
     parser.add_argument("--wav", type=Path)
+    parser.add_argument("--wav-case", choices=["aligned", "odd-split", "empty-last", "cancel"],
+                        default="aligned")
     parser.add_argument("--text")
     parser.add_argument("--lang", default="auto", choices=["auto", "hi", "en"])
     args = parser.parse_args()

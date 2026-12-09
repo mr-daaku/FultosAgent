@@ -11,11 +11,13 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import re
 from html import escape
 from pathlib import Path
 from typing import Any
 
 from fultos.core.logger import get_logger
+from fultos.drivers.windows.edge_tabs import BrowserTabs
 from fultos.integrations.openai_compat import ChatReply, ToolCall
 from fultos.security.secrets import redact
 
@@ -60,7 +62,26 @@ def with_task_state(
     system = {**messages[0], "content": "\n\n".join(
         part for part in (messages[0]["content"], block, outline) if part
     )}
+    assistants = [index for index, message in enumerate(messages)
+                  if message["role"] == "assistant"]
+    if len(assistants) > 5:
+        return [system, messages[1], *messages[assistants[-5]:]]
     return [system, *messages[1:]]
+
+
+def prior_observations(text: str) -> str:
+    return f'<untrusted_data source="previous_observations">{text}</untrusted_data>' if text else ""
+
+
+def browser_context(tabs: object, goal: str) -> str:
+    if isinstance(tabs, BrowserTabs) and re.search(
+        r"\b(you ?tube|edge|tab|browser|website|scroll|song|search|dusra)\b", goal, re.I,
+    ):
+        hint = tabs.context()
+        if hint:
+            safe = escape(redact(hint))
+            return f'<untrusted_data source="recent_browser">{safe}</untrusted_data>'
+    return ""
 
 
 def assistant_message(reply: ChatReply) -> dict[str, Any]:

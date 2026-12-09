@@ -135,6 +135,22 @@ produces fewer frames than the requested rate. Cloud model availability varies b
 account and must be verified against its endpoint. CPU model cold starts and
 provider timeouts are reported separately from device absence.
 
+## Audio recovery and QR pairing (F1–F4)
+
+Validate binary frame structure in Link, and align PCM in the utterance accumulator.
+An empty payload is a no-op. Carry one split sample byte into the next frame and drop
+it at the utterance end if unmatched. LAST records the boundary; hold and toggle still
+wait for `audio.stop`, so cancel discards the recording. A malformed header, kind or
+flags cancels only the recording and returns `BAD_MEDIA`. Limits still close the socket.
+Log counts, sizes, audio duration and end reason without recording audio or IDs.
+Bound STT to 28 seconds, leaving time to deliver a transcript or error and an idle status
+before normal task updates. Publish no-provider guidance to the phone, pill and Voice page.
+One local worker can finish an expired inference without accepting a duplicate job.
+Build the pairing URI from the bound address and current LAN candidates. Render a Segno
+level-M matrix with Qt and a four-module quiet zone. Both desktop entry points open one
+card. Address changes refresh it without extending its 60-second lifetime. Key rotation
+and Link off close it. See [Phone steps](PHONE_TEST.md) and `ui_snap.py --link-only`.
+
 ## Shared contract
 
 ```text
@@ -176,4 +192,9 @@ Transport: WebSocket `ws://<PC_IP>:<PORT>/link`, default PORT 8766, one controll
 
 5) Liveness: phone pings every 5 s; PC drops sessions silent for 20 s; phone auto-reconnects with backoff 1,2,4,8,15 s and re-runs the handshake.
 6) Optional later (v1.1, not required): UDP discovery on port 8767 ("FULTOS?" -> JSON {name,ip,port,ver}); AES-GCM payload encryption.
+
+7) Pairing QR / link (PC shows it, phone scans it)
+ URI: fultos://pair?v=1&host=<ipv4>&port=<1-65535>&key=<XXXX-XXXX-XXXX>&name=<url-encoded PC name>[&alt=<ipv4>[,<ipv4>...]]
+ Example: fultos://pair?v=1&host=192.168.1.20&port=8766&key=K7QM-92XD-4T8Z&name=My%20PC&alt=10.23.38.230
+ `host` = the best LAN IPv4; `alt` = other LAN IPv4s of the PC (phone tries host first, then each alt, 2.5 s timeout each). QR error correction level M. The URI contains the secret key.
 ```

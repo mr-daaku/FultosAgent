@@ -67,18 +67,35 @@ async def _run(llm: ScriptedLLM, db: Database) -> agent_loop.LoopOutcome:
 
 
 async def test_invalid_plan_falls_back_to_executor(stored_task: Database) -> None:
-    llm = ScriptedLLM([text_reply(_task("Too small")), text_reply("oops"), text_reply("Reported")])
+    llm = ScriptedLLM([
+        text_reply(_task("Too small")), text_reply("oops"),
+        tool_call_reply("windows.list_windows", {}, "fallback-read"),
+        tool_call_reply("meta.plan_update", {"step_id": 1, "status": "done",
+                                             "note": "Read the open windows."}, "fallback-check"),
+        tool_call_reply("meta.done", {"summary": "Reported"}, "fallback-done"),
+    ])
     outcome = await _run(llm, stored_task)
-    assert outcome.status == "done" and outcome.steps == 1
-    assert len(llm.calls) == 3 and "No plan." in llm.calls[-1]["messages"][0]["content"]
+    assert outcome.status == "done" and outcome.steps == 3
+    assert len(llm.calls) == 5 and "[>] 1" in llm.calls[2]["messages"][0]["content"]
+
+
+def test_native_json_array_does_not_drop_a_step_with_a_repeated_check() -> None:
+    check = {"type": "window_title_contains", "value": "Calculator"}
+    steps = [{"id": 1, "goal": "Open Calculator", "check": check},
+             {"id": 2, "goal": "Enter the expression", "check": check}]
+    result = planner._parse(json.dumps(steps), 2, 12)
+    assert result.steps[0].check and result.steps[1].check is None
 
 
 async def test_meta_tools_update_and_revise_only_remaining_steps(stored_task: Database) -> None:
     llm = ScriptedLLM([
         text_reply(_task("First result", "Old approach")),
+        tool_call_reply("windows.list_windows", {}, "observe-first"),
         tool_call_reply("meta.plan_update", {"step_id": 1, "status": "done", "note": "Read"}),
         tool_call_reply("meta.replan", {"reason": "Second approach unavailable"}, call_id="c2"),
         text_reply(_task("New approach")),
+        tool_call_reply("system.system_info", {}, "observe-second"),
+        tool_call_reply("meta.plan_update", {"step_id": 3, "status": "done", "note": "Observed"}),
         tool_call_reply("meta.done", {"summary": "Reported"}, call_id="c3"),
     ])
     assert (await _run(llm, stored_task)).status == "done"

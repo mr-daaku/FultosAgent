@@ -21,7 +21,7 @@ class MicIndicator(QToolButton):
         self._timer.setInterval(140)
         self._timer.timeout.connect(self._spin)
 
-    def update_state(self, state: str, level: int) -> None:
+    def update_state(self, state: str, level: int, issue: str = "") -> None:
         label = {
             "no mic": "No mic", "off": "Mic off", "pc": "PC mic", "phone": "Phone mic",
             "listening": "Mic", "transcribing": "Transcribing", "mic unavailable": "Mic error",
@@ -31,7 +31,10 @@ class MicIndicator(QToolButton):
             bars = "".join(char if level >= threshold else "·"
                            for char, threshold in zip(heights, (6, 28, 57), strict=True))
             label = f"{label} {bars}"
-        self.setToolTip("No microphone found." if state == "no mic" else f"{label} · Hold to talk")
+        tip = "No microphone found." if state == "no mic" else f"{label} · Hold to talk"
+        self.setToolTip(f"{tip}\n{issue}" if issue else tip)
+        if issue and state not in ("phone", "listening", "transcribing"):
+            label = "No STT"
         if state == "transcribing":
             if not self._timer.isActive():
                 self._timer.start()

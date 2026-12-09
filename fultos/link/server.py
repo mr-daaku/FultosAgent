@@ -37,6 +37,7 @@ class LinkServer:
         self.on_event: Callable[[str, str], Awaitable[None]] | None = None
         self.on_session: Callable[[Session | None], Awaitable[None]] | None = None
         self.on_message: Callable[[Session, Json | AudioChunk], Awaitable[None]] | None = None
+        self.on_bad_media: Callable[[Session], Awaitable[None]] | None = None
         self._key = ""
         self._pending = 0
 
@@ -161,7 +162,15 @@ class LinkServer:
             if self.controller.active is not session:
                 return
             if isinstance(raw, bytes):
-                message = protocol.read_audio(raw)
+                try:
+                    message = protocol.read_audio(raw)
+                except ProtocolError as exc:
+                    if exc.code != "BAD_MEDIA":
+                        raise
+                    if self.on_bad_media:
+                        await self.on_bad_media(session)
+                    await session.send(exc.as_message())
+                    continue
             else:
                 message = protocol.read_json(raw)
                 if message["t"] == "ping" and type(message.get("ts")) is int:

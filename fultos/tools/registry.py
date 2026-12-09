@@ -49,7 +49,7 @@ class ToolRegistry:
             log.warning(f"duplicate tool '{tool.name}' from {module_name} — keeping first")
             return
         self._tools[tool.name] = tool
-        log.info(f"registered tool: {tool.name} (risk={int(tool.risk)})")
+        log.debug(f"registered tool: {tool.name} (risk={int(tool.risk)})")
 
     def discover(self, package_name: str = "fultos.tools") -> list[str]:
         """Import every module in `package_name`; skip broken ones. Returns failed names."""

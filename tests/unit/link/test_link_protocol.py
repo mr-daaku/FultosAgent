@@ -12,10 +12,17 @@ def test_media_matches_shared_little_endian_header() -> None:
     assert p.read_audio(audio) == p.AudioChunk(3, b"\x00\x80", True)
 
 
-@pytest.mark.parametrize("frame", [b"", b"\x01" * 8, p.HEADER.pack(2, 0, 1) + b"b"])
+@pytest.mark.parametrize("pcm", [b"", b"\xff", b"\xff" * 3199])
+@pytest.mark.parametrize("last", [False, True])
+def test_pcm_chunks_need_not_end_on_sample_boundaries(pcm: bytes, last: bool) -> None:
+    assert p.read_audio(p.pack_audio(1, pcm, last=last)) == p.AudioChunk(1, pcm, last)
+
+
+@pytest.mark.parametrize("frame", [b"", b"\x01" * 8, p.HEADER.pack(2, 4, 1)])
 def test_reject_bad_media(frame: bytes) -> None:
-    with pytest.raises(p.ProtocolError, match="."):
+    with pytest.raises(p.ProtocolError) as exc:
         p.read_audio(frame)
+    assert exc.value.code == "BAD_MEDIA"
 
 
 def test_limits_count_bytes() -> None:

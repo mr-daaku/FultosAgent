@@ -13,7 +13,7 @@ from fultos.core.config import ConfigError, Settings, load_settings, require_env
 
 def test_default_settings_load() -> None:
     s = load_settings()
-    assert s.agent.max_steps == 40
+    assert s.agent.max_steps == 15
     assert s.agent.progress_mode == "plan" and s.agent.plan.max_steps_in_plan == 12
     assert s.agent.orient.enabled and s.agent.verify.poll_tries == 3
     assert s.agent.recover.max_replans == 3
@@ -61,7 +61,7 @@ def test_ambient_env_var_does_not_collide_with_section(monkeypatch) -> None:
     # e.g. this machine has AGENT=1 in the OS env — it must NOT clobber settings.agent
     monkeypatch.setenv("AGENT", "1")
     s = load_settings()
-    assert s.agent.max_steps == 40
+    assert s.agent.max_steps == 15
     assert s.agent.__class__.__name__ == "AgentCfg"
 
 

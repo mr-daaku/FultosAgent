@@ -73,7 +73,8 @@ async def verify_action(
     ui = changes_ui(call.name)
     if not ui and not (step and step.check) and result.ok:
         return None
-    after = await orientation.sample() if ui else None
+    native = _verified_browser_action(call.name, result)
+    after = await orientation.sample() if ui and (native is None or (step and step.check)) else None
     if not result.ok:
         verdict = Verdict("failed", "Tool did not complete the action.")
     elif step and step.check:
@@ -88,14 +89,14 @@ async def verify_action(
         elif verdict.status == "failed" and _intermediate_text_action(step.check, call):
             verdict = Verdict("uncertain", "Continue the step, then check its final text.")
     else:
-        verdict = await _native_evidence(call.name, result, env, after)
+        verdict = native or await _native_evidence(call.name, result, env, after)
     if step and verdict.status == "failed":
         state.verify_failures += 1
         step.attempts += 1
         step.status = "failed"
         step.note = verdict.reason
     if step and step.check and verdict.status == "ok":
-        step.note = verdict.reason
+        step.note = step.result = verdict.reason
         state.advance()
         log.info(f"plan step {step.id} verified and advanced")
     window = verdict.window or (after if verdict.status == "ok" and call.name == "windows.open_app"
@@ -143,16 +144,6 @@ async def _native_evidence(
     if name == "windows.focus_window" and data.get("hwnd") and after:
         return match(after.hwnd == data["hwnd"], "Requested window is foreground.",
                      "Requested window is not foreground.")
-    if name == "browser.play_youtube":
-        first, last = data.get("position_from_s"), data.get("position_to_s")
-        if isinstance(first, (int, float)) and isinstance(last, (int, float)) and last > first:
-            return Verdict("ok", f"YouTube playhead advanced from {first:.1f} to {last:.1f} s.")
-        return Verdict("failed", "YouTube playback could not be verified.")
-    if name == "browser.scroll_page":
-        first, last = data.get("from_percent"), data.get("to_percent")
-        if isinstance(first, (int, float)) and isinstance(last, (int, float)) and first != last:
-            return Verdict("ok", f"Edge page position moved from {first:.1f}% to {last:.1f}%.")
-        return Verdict("failed", "Edge page movement could not be verified.")
     if name.startswith("browser.") and isinstance(data.get("url"), str):
         url = data["url"].removeprefix("https://").removeprefix("http://").rstrip("/")
         parts = urlsplit(data["url"])
@@ -180,3 +171,22 @@ async def _native_evidence(
         return Verdict("uncertain", "Screen changed. Check the intended outcome." if changes
                        else "Screen unchanged. Check the intended outcome.")
     return Verdict("uncertain", "No independent check for this outcome.")
+
+
+def _verified_browser_action(name: str, result: ToolResult) -> Verdict | None:
+    data = result.data if isinstance(result.data, dict) else {}
+    if name in {"browser.play_youtube", "browser.youtube_control"}:
+        if data.get("paused") is True:
+            return Verdict("ok", "YouTube player reported paused playback.")
+        first, last = data.get("position_from_s"), data.get("position_to_s")
+        if isinstance(first, (int, float)) and isinstance(last, (int, float)) and last > first:
+            return Verdict("ok", f"YouTube playhead advanced from {first:.1f} to {last:.1f} s.")
+        return Verdict("failed", "YouTube playback could not be verified.")
+    if name == "browser.scroll_page":
+        first, last = data.get("from_percent"), data.get("to_percent")
+        if isinstance(first, (int, float)) and isinstance(last, (int, float)) and first != last:
+            return Verdict("ok", f"Edge page position moved from {first:.1f}% to {last:.1f}%.")
+        if isinstance(distance := data.get("delta_pixels"), (int, float)) and distance:
+            return Verdict("ok", f"Edge accessibility landmarks moved {abs(distance):.0f} pixels.")
+        return Verdict("failed", "Edge page movement could not be verified.")
+    return None

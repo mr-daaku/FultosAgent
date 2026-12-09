@@ -16,11 +16,14 @@ from fultos.core.event_bus import Event, EventBus
 from fultos.core.inbound import submit_inbound
 from fultos.core.logger import get_logger
 from fultos.core.task_manager import TaskManager
+from fultos.link.audio_receiver import finish_utterance, start_utterance
+from fultos.link.phone_status import PhoneStatus
 from fultos.link.protocol import AudioChunk, Json, ProtocolError
 from fultos.link.session import Session
 from fultos.security.secrets import redact
 
 log = get_logger("voice")
+STT_TIMEOUT = 28.0
 
 
 class LinkBridge:
@@ -31,27 +34,26 @@ class LinkBridge:
         self.speech: asyncio.Task[None] | None = None
         self.jobs: dict[str, str] = {}
         self.pc_mic = False
-        self._status: Json | None = None
-        self._status_job: asyncio.Task[None] | None = None
-        self._last_status: Json | None = None
-        self._sent_at = 0.0
+        self.status = PhoneStatus(self._send)
         for kind in ("task.started", "task.progress", "task.finished", "task.failed",
                      "ask_user.requested"):
             bus.subscribe(kind, self._task_event)
 
     async def connected(self, session: Session | None) -> None:
-        self.session, self.utterance = session, None
+        self.session = session
+        self.status.attach(session)
+        if self.utterance:
+            await self._end_audio(None, "disconnect", discard=True)
         if self.speech is not None:
             self.speech.cancel()
             await asyncio.gather(self.speech, return_exceptions=True)
             self.speech = None
-        self._last_status = None
-        self.status("idle")
+        self.status.update("idle")
 
     async def receive(self, session: Session, message: Json | AudioChunk) -> None:
         if isinstance(message, AudioChunk):
-            if self.utterance and self.utterance.append(message.pcm):
-                self._end_audio(session)
+            if self.utterance and self.utterance.append(message.pcm, last=message.last):
+                await self._end_audio(session, "vad")
             return
         kind = message["t"]
         if kind == "text":
@@ -70,62 +72,88 @@ class LinkBridge:
             if reason not in ("released", "toggled", "vad", "cancel"):
                 raise ProtocolError("BAD_MESSAGE", "Invalid audio stop reason.")
             if self.utterance and self.utterance.id == message.get("utt"):
-                self._end_audio(session, discard=reason == "cancel")
+                await self._end_audio(session, reason, discard=reason == "cancel")
         elif kind == "control":
             action = message.get("action")
             if action not in ("stop_task", "pause", "resume"):
                 raise ProtocolError("BAD_MESSAGE", "Unsupported task control.")
             ok = await self.manager.control_active(action)
             if ok and action in ("pause", "resume"):
-                self.status("paused" if action == "pause" else "working")
+                self.status.update("paused" if action == "pause" else "working")
             await self._send(session, {"t": "reply", "kind": "info",
                                        "text": f"Task {action}." if ok else "No active task."})
 
     async def _start_audio(self, session: Session, message: Json) -> None:
-        uid, mode, lang = message.get("utt"), message.get("mode"), message.get("lang")
-        fmt = message.get("rate"), message.get("ch"), message.get("fmt")
-        if (not isinstance(uid, str) or not 1 <= len(uid) <= 128
-                or mode not in ("hold", "toggle", "auto") or lang not in ("hi", "en", "auto")
-                or fmt != (16000, 1, "s16le")):
-            raise ProtocolError("BAD_MESSAGE", "Use PCM16 mono at 16 kHz.")
+        utterance = start_utterance(message)
         if self.utterance or (self.speech and not self.speech.done()):
             await self._error(session, "AUDIO_BUSY", "Finish the current recording first.")
         else:
-            self.utterance = Utterance(uid, mode, lang)
-            self.status("listening")
+            self.utterance = utterance
+            self.status.update("listening")
             await self.bus.emit("voice.state", state="phone")
 
-    def _end_audio(self, session: Session, *, discard: bool = False) -> None:
+    async def bad_media(self, session: Session) -> None:
+        if self.session is session and self.utterance:
+            await self._end_audio(session, "bad_media", discard=True)
+
+    async def _end_audio(
+        self, session: Session | None, reason: str, *, discard: bool = False,
+    ) -> None:
         utterance, self.utterance = self.utterance, None
-        if utterance and utterance.accepted() and not discard:
-            self.speech = asyncio.create_task(self.transcribe(utterance, session, "phone"))
+        if utterance is None:
+            return
+        finish_utterance(utterance, reason)
+        if discard:
+            await self.bus.emit("voice.state", state="idle")
+            await self.status.idle(session, "Recording cancelled.")
         else:
-            self.status("idle")
-            asyncio.create_task(self.bus.emit("voice.state", state="idle"))
+            self.speech = asyncio.create_task(self.transcribe(utterance, session, "phone"))
 
     async def transcribe(self, audio: Utterance, session: Session | None, source: str) -> None:
-        self.status("transcribing")
-        await self.bus.emit("voice.state", state="transcribing")
+        text = detail = ""
+        previous_provider = self.stt.available, self.stt.issue
         started = monotonic()
         try:
-            result = await self.stt.transcribe(bytes(audio.pcm), audio.lang)
-            text = redact(result.text).strip().rstrip(".?!।")
-            if not text:
-                raise SttError("STT_FAILED", "No speech was heard.")
-            log.info(f"transcript source={source} backend={result.backend} "
+            if not audio.accepted():
+                raise SttError("NO_SPEECH", "No speech was recorded.")
+            self.status.update("transcribing")
+            await self.bus.emit("voice.state", state="transcribing")
+            async with asyncio.timeout(STT_TIMEOUT):
+                result = await self.stt.transcribe(bytes(audio.pcm), audio.lang)
+            heard = redact(result.text).strip().rstrip(".?!।").strip()
+            if not heard:
+                raise SttError("NO_SPEECH", "No speech was heard.")
+            log.info(f"transcript source={source} backend={result.backend} model={result.model} "
                      f"latency_ms={(monotonic()-started)*1000:.0f}")
             uuid_hex = len(audio.id) == 32 and all(c in hexdigits for c in audio.id)
             uid = audio.id if uuid_hex else redact(audio.id)
-            await self._send(session, {"t": "transcript", "utt": uid, "text": text,
+            await self._send(session, {"t": "transcript", "utt": uid, "text": heard,
                                        "final": True, "lang": result.language, "source": source})
-            await self.bus.emit("voice.transcript", text=text)
-            await self._submit(session, text, True, source)
+            await self.bus.emit("voice.transcript", text=heard)
+            text = heard
+        except TimeoutError:
+            detail = "Transcription timed out. Try a shorter recording."
+            await self._voice_error(session, source, "TIMEOUT", detail)
         except SttError as exc:
-            log.warning(f"transcription {exc.code} source={source}")
-            await self._error(session, exc.code, str(exc))
-            self.status("idle")
+            detail = str(exc)
+            await self._voice_error(session, source, exc.code, detail)
+        except Exception as exc:  # noqa: BLE001 — keep the session usable after provider failures
+            detail = "Transcription failed. See Settings > Voice."
+            log.warning(f"Unexpected STT error: {type(exc).__name__}")
+            await self._voice_error(session, source, "STT_FAILED", detail)
         finally:
+            await self.status.idle(session, detail)
             await self.bus.emit("voice.state", state="idle")
+            if previous_provider != (self.stt.available, self.stt.issue):
+                await self.bus.emit("voice.provider")
+        if text:
+            await self._submit(session, text, True, source)
+
+    async def _voice_error(
+        self, session: Session | None, source: str, code: str, text: str,
+    ) -> None:
+        log.warning(f"transcription {code} source={source}")
+        await self._error(session, code, text)
 
     async def _submit(
         self, session: Session | None, text: str, voice: bool, source: str = "phone",
@@ -136,7 +164,7 @@ class LinkBridge:
             channel=channel, user_ref=device, text=text, is_voice=voice,
         ))
         self.jobs[task] = device
-        self.status("thinking", text[:180])
+        self.status.update("thinking", text[:180])
 
     async def _task_event(self, event: Event) -> None:
         session = self.session
@@ -153,29 +181,13 @@ class LinkBridge:
             kind = "done" if data.get("status") == "done" else "error"
             text = redact(str(data.get("summary", "Task finished.")))
             await self._send(session, {"t": "reply", "kind": kind, "text": text[:12000]})
-            self.status("idle")
+            self.status.update("idle")
         elif event.type == "ask_user.requested":
             await self._send(session, {"t": "reply", "kind": "question",
                                        "text": redact(str(data.get("question", "")))})
         else:
-            self.status("working", str(data.get("title", "")), str(data.get("position", "")))
+            self.status.update("working", str(data.get("title", "")), str(data.get("position", "")))
             await self._send(session, {"t": "plan", "items": data.get("items", [])})
-
-    def status(self, state: str, task: str = "", step: str = "") -> None:
-        if self.session is None:
-            return
-        self._status = {"t": "status", "state": state, "task": redact(task)[:180],
-                        "step": step.removeprefix("step "), "detail": ""}
-        if self._status_job is None or self._status_job.done():
-            self._status_job = asyncio.create_task(self._flush())
-
-    async def _flush(self) -> None:
-        while self._status and self.session:
-            await asyncio.sleep(max(0, self._sent_at + 0.2 - monotonic()))
-            message, self._status = self._status, None
-            if message and message != self._last_status:
-                await self._send(self.session, message)
-                self._last_status, self._sent_at = message, monotonic()
 
     async def _send(self, session: Session | None, message: Json) -> None:
         if session is not None and self.session is session:

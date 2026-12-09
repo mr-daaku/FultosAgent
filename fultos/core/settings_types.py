@@ -32,7 +32,7 @@ class RecoverCfg(BaseModel):
 
 
 class AgentCfg(BaseModel):
-    max_steps: int = 40
+    max_steps: int = Field(15, ge=1)
     max_task_seconds: int = 600
     max_parallel_tasks: int = 1
     progress_mode: Literal["off", "key_steps", "every_step", "plan"] = "plan"

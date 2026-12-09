@@ -30,6 +30,11 @@ def test_pages_and_capture_privacy(tmp_path: Path) -> None:
         assert window.models.key.echoMode() == QLineEdit.EchoMode.Password
         assert not window.models.show_key.isEnabled()
         assert "No microphone found" in window.voice.status.text()
+        issue = "No working speech-to-text provider. Choose Local Whisper in Voice."
+        pill.set_status({"mic": "no mic", "voice": {"state": "no mic", "issue": issue}})
+        window.update_state({"voice": {"state": "no mic", "issue": issue}})
+        assert pill.mic.text() == "No STT"
+        assert issue in pill.mic.toolTip() and issue in window.voice.status.text()
     finally:
         window.close()
         pill.close()

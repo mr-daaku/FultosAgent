@@ -50,16 +50,28 @@ class Recovery:
                  guard.repeated_calls >= guard.max_repeat)
         threshold = self.last_attempt.get(step.id, 0) + self.config.reflect_after_failures
         if count and step.attempts >= self.config.ask_after_failures:
-            return stall_summary(state)
+            return await self._revise_or_stall(env, state, guard)
         if not stuck and step.attempts < threshold:
             return None
         if count >= self.config.max_reflections_per_step:
-            return stall_summary(state)
+            return await self._revise_or_stall(env, state, guard)
         self.reflections[step.id] = count + 1
         self.last_attempt[step.id] = step.attempts
         guard.reset_progress()
         await self._reflect(env, state, step, tools)
         return None
+
+    async def _revise_or_stall(
+        self, env: Evidence, state: TaskState, guard: LoopGuard,
+    ) -> str | None:
+        summary = stall_summary(state)
+        revise = env.ctx.extra.get("revise_plan")
+        if revise and not env.ctx.extra.get("last_denial"):
+            if (await revise(f"Change the approach for the unfinished steps. {summary}")).ok:
+                guard.reset_progress()
+                log.info("replanned after repeated execution failures")
+                return None
+        return summary
 
     async def _restore_prerequisite(self, env: Evidence, state: TaskState, step: PlanStep) -> bool:
         kind = (step.check or {}).get("type")
@@ -93,8 +105,6 @@ class Recovery:
                 return
         step.note = advice.diagnosis
         step.how = ": ".join(filter(None, (advice.switch_tool, advice.new_how)))
-        if advice.skip_step and not step.check:
-            step.status = "skipped"
 
 
 def stall_summary(state: TaskState) -> str:

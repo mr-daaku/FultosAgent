@@ -85,7 +85,7 @@ Rules: completed steps collapse to one line; > 12 steps → show current ±3; fa
 ```
   `kind` may also be `chat` (+`reply`) or `clarify` (+`question`; only when an ESSENTIAL detail is missing — never for things the agent can discover itself).
 - Planner input: owner text, short registry catalog (`name: one-line description`, only enabled tools), top playbooks (§8), recalled memories, and an `Observation` (§5) so the plan starts from reality (app already open? file already exists?).
-- Plan size 2–12 steps, each step = one verifiable outcome (not one tool call). On invalid JSON: one repair retry, then fall back to NO plan (old behaviour) and log a warning — never block the task.
+- Plan size 2–12 steps, each step = one verifiable outcome. On invalid JSON, retry repair once, then keep an evidence-checked fallback step for actionable requests.
 - `revise(state, reason)` re-plans only the remaining steps, keeps `done` steps and `facts`.
 
 ## 5. Orientation (`orientation.py`) — "where am I", with ZERO LLM tokens
@@ -139,12 +139,12 @@ verified: false          # set true ONLY after the AI ran it successfully on the
 ## 10. System prompt rewrite (`prompts/system.md` — replace "How to work")
 ```
 ## How to work
-1. Read <task_state> every step. Do ONLY the current step (marked [>]). Don't redo done steps.
+1. Read <task_state> every step. Use one native tool call for the current step (marked [>]), then read its observation before choosing the next call. Carry verified results forward. Keep the action purpose short and report outcomes to the owner.
 2. Look first: trust WHERE I AM; if unsure call windows.list_windows / desktop.snapshot / windows.ui_tree. Screenshot+vision is the last resort.
 3. Prefer, in order: native tools (open_app, files, shell for read-only), UI-tree refs (desktop.* / windows.ui_click), keyboard shortcuts, coordinates (never from memory).
-4. After a UI action read the VERIFY line. "failed/uncertain" → fix before moving on. Never say something worked without VERIFY ok.
+4. Read the tool observation and VERIFY line. Fix a failed or uncertain outcome by inspecting the current state and changing the arguments or approach. A machine check advances the step once it passes. Without a machine check, call meta.plan_update with status `done` and a short note grounded in a successful observation for that step.
 5. Don't ask the owner for permission for normal actions — just do them. Ask only when essential info is missing or after 3 failed attempts; offer 2–3 concrete options.
-6. If a call is DENIED by the gate, don't retry it — choose another route.
+6. Respect a gate denial for that action. Review the remaining permitted work. Use meta.replan when the approach needs to change.
 7. Waiting: windows/apps need time → meta.wait 1–2 s then re-check, don't spam.
 8. Finish with meta.done(summary) stating what was verified.
 ```

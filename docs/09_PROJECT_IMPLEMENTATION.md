@@ -67,6 +67,20 @@ This is the builder AI's **work order**. Do tasks strictly in order. After each 
 - [x] **L8** Link and voice logs, Telegram Link controls, README and changelog.
 - [x] **L9** Windows live acceptance and the real-phone checklist in `PHONE_TEST.md`. See doc 18.
 
+## v0.6.0 — Link audio recovery and pairing QR
+
+- [x] **F1** Accept split PCM16 samples and empty final frames. Recover from malformed audio frames in-session and log utterance metrics.
+- [x] **F2** Send a terminal transcription result and idle status. Surface missing STT routes on the phone and desktop. Run the Windows mock-phone voice cases.
+- [x] **F3** Add the v1 pairing URI and on-demand desktop QR. Test rendering, decoding and invalidation.
+- [x] **F4** Render and inspect the Link page and QR at three DPI scales. Check the live desktop and update setup and security docs.
+
+## Task execution and media follow-ups
+
+- [x] **G1** Route playback, next, pause and scroll with verified Edge tab reuse.
+- [x] **G2** Persist step evidence and enforce completion and recovery in the executor loop.
+- [x] **G3** Warm local transcription and measure voice-to-action latency.
+- [x] **G4** Reduce log noise, verify end to end and document Android changes.
+
 ## PHASE 1 — Core agent completion
 
 - [ ] **T1.10** Confirmation flow: `security/confirmation.py` + `channels/telegram/confirm_buttons.py` (Allow once / Allow for task / Deny, timeout). Replace the T1.2 stub.

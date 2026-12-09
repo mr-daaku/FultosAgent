@@ -16,6 +16,7 @@ from fultos.brain.loop_guard import LoopGuard
 from fultos.core import inbound
 from fultos.core.logger import get_logger
 from fultos.drivers.input import selector, user_activity
+from fultos.drivers.windows.edge_tabs import BrowserTabs
 from fultos.security.gate import LOW_TRUST_ACTORS
 from fultos.storage.db import Database
 from fultos.storage.repositories import tasks_repo
@@ -37,12 +38,10 @@ class TaskManager:
         overlay: Any = None, desktop: Any = None,
         runner: Runner | None = None,
     ) -> None:
-        self.db = db
-        self.settings = settings
+        self.db, self.settings = db, settings
         self.bus = bus
         self.overlay, self.desktop = overlay, desktop
-        self._llm = llm
-        self._registry = registry
+        self._llm, self._registry = llm, registry
         self._runner = runner
         self._queue: asyncio.Queue[str] = asyncio.Queue()
         self._worker: asyncio.Task[None] | None = None
@@ -50,6 +49,7 @@ class TaskManager:
         self._active_guard: LoopGuard | None = None
         self._active_ctx: ToolContext | None = None
         self._shutdown = Event()
+        self._browser_tabs = BrowserTabs()
 
     def start(self) -> None:
         if self._worker is None:
@@ -74,7 +74,6 @@ class TaskManager:
         await tasks_repo.create(self.db, id=task_id, channel=channel, user_ref=user_ref,
                                 input_text=text)
         await self._emit("task.created", task_id=task_id, channel=channel)
-        log.info(f"task queued {task_id} channel={channel}: {text[:80]!r}")
         if self._shutdown.is_set():
             await tasks_repo.cancel_pending(self.db, task_id, "Agent stopped.")
         else:
@@ -157,7 +156,8 @@ class TaskManager:
         ctx = ToolContext(task_id=task_id, settings=self.settings, db=self.db, bus=self.bus,
                           cursor=self.overlay, log=log, drivers=self.desktop,
                           actor=row["channel"] if row["channel"] in LOW_TRUST_ACTORS else "agent",
-                          extra={"offline": row["channel"] == "dev"})
+                          extra={"offline": row["channel"] == "dev",
+                                 "browser_tabs": self._browser_tabs})
         self._active_ctx = ctx
         token = selector.shutdown_event.set(self._shutdown)
         try:
@@ -178,8 +178,8 @@ class TaskManager:
             error=None if outcome.status == "done" else outcome.stop_reason or outcome.summary)
         await tasks_repo.add_usage(self.db, task_id, steps=outcome.steps,
                                    tokens_in=outcome.tokens_in, tokens_out=outcome.tokens_out)
-        event = "task.failed" if outcome.status == "failed" else "task.finished"
-        await self._emit(event, task_id=task_id, status=outcome.status,
+        await self._emit(f"task.{'failed' if outcome.status == 'failed' else 'finished'}",
+                         task_id=task_id, status=outcome.status,
                          summary=outcome.summary, channel=row["channel"])
         log.info(f"task {task_id} → {outcome.status} ({outcome.steps} steps)")
         return outcome

@@ -1,5 +1,52 @@
 # CHANGELOG
 
+2026-12-09 G4 — Removed the empty process log and obsolete PID marker. Open
+category log files on the first write and keep routine tool discovery and DB
+startup details at debug level. Reviewed the Android PCM client and documented
+its utterance timeout and message handling update. 593 tests, Ruff, and the
+Windows startup check passed. The handset run remains a separate live check.
+
+2026-12-09 G3 — Warm cached Whisper Small in a background thread. For short
+commands, reuse one encoder result for language detection and transcription.
+Windows Link mock audio returned Notepad and Downloads replies. Local STT took
+4.132 s and 2.862 s in auto language. Task start followed each transcript by
+4 ms and 3 ms respectively. 37 focused tests passed.
+
+2026-12-09 G2 — Persist tool arguments, observations and verification with each
+plan step. Require evidence before completion and retain recovery if planning
+falls back. Default to 15 iterations. The Windows worker read both test files
+and returned their exact contents. An integration run recovered from two wrong
+paths, replanned and completed every step.
+
+2026-12-09 G1 — Route standalone Hindi, Hinglish and English media commands
+locally. Search the cleaned title in the existing Edge YouTube tab, play a
+recommendation from that tab, pause the player and verify scrolling. Windows
+live checks covered `song chalao`, `BbY WOW`, next, pause and both directions.
+The verified next and pause actions took 4.61 s and 1.85 s in one run.
+
+2026-12-09 F4 — Reviewed the Link and QR PNGs at 100%, 125%, and 150% in two
+passes. Enlarged the QR modules and tightened the card layout. Minimum reviewed
+text contrast was 5.39:1. All three QR PNGs and a Windows desktop capture with a
+demo key decoded exactly. Updated the phone and security docs. 573 tests, Ruff,
+and `main.py --check` passed. The handset camera and app still need a live check.
+
+2026-12-09 F3 — Added on-demand pairing QR and Copy link to desktop Link.
+Windows Settings and the pill open the same card. It closes on key rotation,
+Link off or after 60 seconds. Segno 1.6.6 installed on Python 3.13, and OpenCV
+decoded the painted QR back to the exact URI. 33 focused tests passed.
+
+2026-12-09 F2 — Bound STT to 28 seconds and return an idle status with every
+recording outcome. Send setup guidance to the phone, pill and Voice page when
+the available routes fail. Windows mock phone sent an aligned, odd-split and
+empty-last WAV. Whisper Small int8 returned “Open Notepad” in 6.435 s, 3.607 s
+and 2.956 s, followed by a task reply on each connection. Cancellation returned
+idle without an STT call. 32 focused tests passed.
+
+2026-12-09 F1 — Carry split PCM16 bytes between chunks and accept empty final
+frames. Malformed media discards only its recording. A live WebSocket test
+received `BAD_MEDIA` and started a new recording on the same connection. Link
+logs audio counts, end reasons and duration. 20 focused tests passed.
+
 2026-12-08 L9 — Windows mock phone paired over Wi-Fi, viewed the live desktop,
 and sent a WAV that opened Notepad. The client received status, plan and reply.
 The full run sent 144 JPEGs at 7.14 fps server-side (7.09 client-side), 62,337 B

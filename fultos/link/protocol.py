@@ -63,24 +63,21 @@ class AudioChunk:
 
 
 def pack_audio(seq: int, pcm: bytes, *, last: bool = False) -> bytes:
-    _check_pcm(pcm)
+    _check_audio_size(len(pcm))
     return HEADER.pack(AUDIO, LAST_CHUNK if last else 0, seq) + pcm
 
 
 def read_audio(frame: bytes) -> AudioChunk:
     kind, flags, seq = _header(frame)
+    _check_audio_size(len(frame) - HEADER.size)
     if kind != AUDIO or flags & ~LAST_CHUNK:
         raise ProtocolError("BAD_MEDIA", "Expected PCM audio.")
-    pcm = frame[HEADER.size:]
-    _check_pcm(pcm)
-    return AudioChunk(seq, pcm, bool(flags & LAST_CHUNK))
+    return AudioChunk(seq, frame[HEADER.size:], bool(flags & LAST_CHUNK))
 
 
-def _check_pcm(pcm: bytes) -> None:
-    if len(pcm) > MAX_AUDIO:
+def _check_audio_size(size: int) -> None:
+    if size > MAX_AUDIO:
         raise ProtocolError("TOO_LARGE", "Audio chunk exceeds 64 KB.", close=1009)
-    if not pcm or len(pcm) % 2:
-        raise ProtocolError("BAD_MEDIA", "Invalid PCM16 sample length.")
 
 
 @dataclass(frozen=True)

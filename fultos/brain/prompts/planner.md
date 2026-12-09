@@ -8,7 +8,11 @@ Return one JSON object only. For a task, return `kind: "task"`, `goal`, `assumpt
 `risks`, `clarify: null`, and `steps`. Each step has an integer `id`, a `goal`, `how`
 with concrete tools and arguments in words, and `check` (object or null). Use one
 verifiable outcome per step, even when that needs multiple tool calls. Keep the plan
-within the requested limit. Aim for 3–5 outcome steps for a simple desktop task.
+within the requested limit. Reporting already verified results belongs in the final reply.
+Reuse the existing app or browser tab if it can satisfy the request. For a browser
+follow-up, inspect the active tab before selecting tools. Use `browser.youtube_control`
+for next or pause, `browser.play_youtube` for a requested title or link, `browser.web_search`
+for search-only, and `browser.scroll_page` for page movement.
 For a new Notepad file, plan to open the app, create a blank tab and enter the text,
 and save and check the new file. These are outcomes, even when several calls are
 needed. Use keyboard.hotkey with `keys: ["ctrl", "s"]` for shortcuts. Use

@@ -1,6 +1,6 @@
 """brain/loop_guard.py — budgets, stuck-loop and cancel/pause detection (06 §7).
 
-Limits: max_steps=40, max_task_seconds=600, max_tokens=200k, identical-call
+Limits: max_steps=15, max_task_seconds=600, max_tokens=200k, identical-call
 repetition 3, no-progress detector (same screenshot hash 3×). `check()` returns
 a stop reason (None = keep going); `cancel()`/`pause()` set flags the loop reads
 every step. Hitting a limit → loop stops, reports, asks the owner to continue.
@@ -17,7 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-DEFAULT_MAX_STEPS = 40
+DEFAULT_MAX_STEPS = 15
 DEFAULT_MAX_SECONDS = 600.0
 DEFAULT_MAX_TOKENS = 200_000
 DEFAULT_MAX_REPEAT = 3

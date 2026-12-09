@@ -9,6 +9,7 @@ python-telegram-bot[job-queue]>=21
 aiosqlite>=0.20
 loguru>=0.7
 PySide6>=6.7
+segno>=1.6,<2
 pywin32>=306
 pywinauto>=0.6.8
 pyautogui>=0.9.54

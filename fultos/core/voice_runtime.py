@@ -9,6 +9,7 @@ from dataclasses import asdict
 from fultos.channels.voice import mic_pc
 from fultos.channels.voice.audio_in import Utterance
 from fultos.channels.voice.mic_stream import MicStream
+from fultos.core.event_bus import Event
 from fultos.core.link_settings import VoiceCfg
 from fultos.core.logger import get_logger
 from fultos.link.bridge import LinkBridge
@@ -31,6 +32,8 @@ class VoiceRuntime:
         self._state = "off"
         self._tasks: set[asyncio.Task[None]] = set()
         self._speech: asyncio.Task[None] | None = None
+        self._warmup: asyncio.Task[None] | None = None
+        self.bridge.bus.subscribe("voice.provider", self._provider_changed)
 
     async def start(self) -> None:
         saved = await settings_repo.get(self.db, PREFERENCES)
@@ -40,8 +43,15 @@ class VoiceRuntime:
             except ValueError:
                 log.warning("Ignored invalid saved Voice preferences")
         self.bridge.stt.config = self.config.stt
-        await self.bridge.stt.probe()
+        await self._probe_stt()
         await self.probe()
+
+    async def _probe_stt(self) -> None:
+        await self.bridge.stt.probe()
+        if self.bridge.stt.local_ready and self._warmup is None:
+            self._warmup = asyncio.create_task(self.bridge.stt.warm_up())
+            self._tasks.add(self._warmup)
+            self._warmup.add_done_callback(self._tasks.discard)
 
     async def probe(self) -> None:
         self.devices = await asyncio.to_thread(mic_pc.devices)
@@ -79,7 +89,7 @@ class VoiceRuntime:
                 await self.stream.stop(discard=True)
                 self.config, self.bridge.stt.config = config, config.stt
                 await settings_repo.set(self.db, PREFERENCES, config.model_dump())
-                await self.bridge.stt.probe()
+                await self._probe_stt()
                 await self.probe()
             except (ValueError, OSError):
                 log.warning("Voice settings update failed")
@@ -88,11 +98,18 @@ class VoiceRuntime:
         baseline = ("off" if not self.config.mic_enabled else "pc" if self.devices else "no mic")
         self._state = baseline if state == "idle" else state
         self._level = level
-        self.publish(mic=self._state, level=level, voice={
-            **self.config.model_dump(), "devices": [asdict(device) for device in self.devices],
-            "available": self.bridge.stt.available, "state": self._state, "level": level,
-        })
+        self._publish()
         await self.bridge.bus.emit("voice.baseline", state=baseline)
+
+    def _publish(self) -> None:
+        self.publish(mic=self._state, level=self._level, voice={
+            **self.config.model_dump(), "devices": [asdict(device) for device in self.devices],
+            "available": self.bridge.stt.available, "issue": self.bridge.stt.issue,
+            "state": self._state, "level": self._level,
+        })
+
+    def _provider_changed(self, _: Event) -> None:
+        self._publish()
 
     async def _heard(self, audio: Utterance) -> None:
         if not self._closed and (self._speech is None or self._speech.done()):

@@ -31,16 +31,18 @@ async def test_owner_sees_checklist_plan_and_position(
 
     class HeldLLM(ScriptedLLM):
         async def chat(self, messages: list[dict[str, Any]], **kwargs: Any) -> ChatReply:
-            if len(self.calls) == 2:
+            if len(self.calls) == 3:
                 held.set()
                 await release.wait()
             return await super().chat(messages, **kwargs)
 
     draft = json.dumps({"kind": "task", "steps": [
-        {"id": 1, "goal": "Inspect window list"}, {"id": 2, "goal": "Report what is open"},
+        {"id": 1, "goal": "Inspect window list"},
+        {"id": 2, "goal": "Report open apps from the window list"},
     ]})
     llm = HeldLLM([
         text_reply(draft),
+        tool_call_reply("windows.list_windows", {}, "observe"),
         tool_call_reply("meta.plan_update", {"step_id": 1, "status": "done", "note": "Listed"}),
         tool_call_reply("meta.done", {"summary": "Checked"}, call_id="last"),
     ])
