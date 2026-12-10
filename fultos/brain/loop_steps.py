@@ -127,6 +127,8 @@ async def execute_call(
         return await finish_report(ctx, state, registry, call.arguments)
     if state and state.steps and state.current() is None and call.name != "meta.done":
         return ToolResult(ok=False, error="The plan is complete. Summarize the verified result.")
+    if ctx.bus is not None and not call.name.startswith("meta."):
+        await ctx.bus.emit("tool.started", task_id=ctx.task_id, tool=call.name, step=step)
     return await registry.execute(call.name, call.arguments, ctx)
 
 

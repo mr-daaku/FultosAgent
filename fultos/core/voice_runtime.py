@@ -9,6 +9,7 @@ from dataclasses import asdict
 from fultos.channels.voice import mic_pc
 from fultos.channels.voice.audio_in import Utterance
 from fultos.channels.voice.mic_stream import MicStream
+from fultos.channels.voice.tts import Speaker
 from fultos.core.event_bus import Event
 from fultos.core.link_settings import VoiceCfg
 from fultos.core.logger import get_logger
@@ -23,9 +24,12 @@ PREFERENCES = "voice.preferences"
 
 class VoiceRuntime:
     def __init__(self, config: VoiceCfg, bridge: LinkBridge, db: Database,
-                 publish: Callable[..., None]) -> None:
+                 publish: Callable[..., None], speaker: Speaker) -> None:
         self.config, self.bridge, self.db, self.publish = config, bridge, db, publish
+        self.speaker = speaker
+        self.speaker.on_change = self._publish
         self.stream = MicStream(self._meter, self._heard)
+        self._settings_lock = asyncio.Lock()
         self.devices: list[mic_pc.Device] = []
         self._closed = False
         self._level = 0
@@ -43,6 +47,8 @@ class VoiceRuntime:
             except ValueError:
                 log.warning("Ignored invalid saved Voice preferences")
         self.bridge.stt.config = self.config.stt
+        self.speaker.config = self.config.tts
+        await self.speaker.load()
         await self._probe_stt()
         await self.probe()
 
@@ -61,6 +67,7 @@ class VoiceRuntime:
 
     async def stop(self) -> None:
         self._closed = True
+        self.speaker.on_change = None
         await self.stream.stop(discard=True)
         if self._speech:
             self._speech.cancel()
@@ -83,16 +90,30 @@ class VoiceRuntime:
                                   test=action == "voice.test")
         elif action == "voice.release":
             await self.stream.stop()
+        elif action == "voice.playback":
+            if isinstance(enabled := event.get("enabled"), bool):
+                await self.speaker.command("on" if enabled else "off")
+                self._publish()
         elif action == "voice.configure":
             try:
-                config = VoiceCfg.model_validate(event.get("values"))
-                await self.stream.stop(discard=True)
-                self.config, self.bridge.stt.config = config, config.stt
-                await settings_repo.set(self.db, PREFERENCES, config.model_dump())
-                await self._probe_stt()
-                await self.probe()
+                async with self._settings_lock:
+                    await self._configure(VoiceCfg.model_validate(event.get("values")))
             except (ValueError, OSError):
                 log.warning("Voice settings update failed")
+
+    async def _configure(self, config: VoiceCfg) -> None:
+        before = self.config
+        await settings_repo.set(self.db, PREFERENCES, config.model_dump())
+        self.config, self.bridge.stt.config = config, config.stt
+        self.speaker.config = config.tts
+        if (before.stt, before.mic_device, before.mic_enabled) != (
+            config.stt, config.mic_device, config.mic_enabled,
+        ):
+            await self.stream.stop(discard=True)
+            await self._probe_stt()
+            await self.probe()
+        else:
+            self._publish()
 
     async def _meter(self, state: str, level: int) -> None:
         baseline = ("off" if not self.config.mic_enabled else "pc" if self.devices else "no mic")
@@ -106,6 +127,7 @@ class VoiceRuntime:
             **self.config.model_dump(), "devices": [asdict(device) for device in self.devices],
             "available": self.bridge.stt.available, "issue": self.bridge.stt.issue,
             "state": self._state, "level": self._level,
+            "play_on_pc": self.speaker.enabled, "output_status": self.speaker.output_status(),
         })
 
     def _provider_changed(self, _: Event) -> None:

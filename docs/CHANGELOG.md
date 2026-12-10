@@ -1,5 +1,27 @@
 # CHANGELOG
 
+2026-12-09 H4 — Announce gated desktop actions through the PC's speakers.
+Save spoken language and voice preferences and show the selected Windows fallback
+in Settings. Add a provider latency grade and a minimize button that keeps the
+task title, Settings and restore. Exercised the live window controls and
+inspected desktop captures of the pill and Voice page.
+
+2026-12-09 H3 — Size Whisper's encoder input to short recordings and use
+compact command hotwords. The regular decoder still handles longer or uncertain
+audio. Live Link mock-phone audio returned transcripts in 372–501 ms, including
+odd chunk boundaries and an empty final chunk. 18 voice tests passed.
+
+2026-12-09 H2 — Added named providers, generic MODELS credentials, Test all,
+verified role discovery and Automatic ranking across providers. Kept existing
+manual defaults. Groq verified Fast in 224 ms and ASR in 345 ms. NVIDIA
+verified Fast in 688 ms and Vision in 1,358 ms in the import run.
+
+2026-12-09 H1 — Route the reported YouTube plus Notepad or Installed apps
+requests as small, gated plans without LLM calls. Verify exact Notepad text,
+the Installed apps heading, the Edge address and YouTube playback. Windows
+checks through the Telegram handler returned both two-step results and a
+verified pause. A repeat request reused the already playing YouTube video.
+
 2026-12-09 G4 — Removed the empty process log and obsolete PID marker. Open
 category log files on the first write and keep routine tool discovery and DB
 startup details at debug level. Reviewed the Android PCM client and documented

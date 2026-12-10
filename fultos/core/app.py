@@ -12,6 +12,7 @@ from fultos.channels.voice import tts
 from fultos.channels.voice.stt import SpeechToText
 from fultos.core.checks import Check, run_check
 from fultos.core.config import ConfigError, Settings, load_settings
+from fultos.core.connection_quality import ConnectionQuality
 from fultos.core.desktop_status import DesktopStatus
 from fultos.core.event_bus import EventBus
 from fultos.core.lifecycle import acquire_single_instance, release_single_instance
@@ -50,6 +51,7 @@ class FultosApp:
         self.channel: TelegramChannel | None = None
         self.link: LinkRuntime | None = None
         self.voice: VoiceRuntime | None = None
+        self.network: ConnectionQuality | None = None
         self._stop_event = asyncio.Event()
 
     async def start(self) -> bool:
@@ -65,8 +67,7 @@ class FultosApp:
         await self.db.connect()
         self.bus = EventBus()
         self.speaker = tts.Speaker(self.db)
-        self.bus.subscribe("task.finished", self.speaker.on_task)
-        self.bus.subscribe("task.failed", self.speaker.on_task)
+        self.speaker.subscribe(self.bus)
         self.registry = ToolRegistry()
         skipped = self.registry.discover()
         if skipped:
@@ -86,6 +87,8 @@ class FultosApp:
         if not await self.overlay.start():
             log.warning("overlay unavailable — tools run without the cursor")
         self.overlay.set_status(agent="ready", telegram="offline", mic="off", task="")
+        self.network = ConnectionQuality(self.overlay.set_status)
+        self.network.start()
         DesktopStatus(self.overlay, self.bus)
         self.manager = TaskManager(
             self.db, settings=self.settings, bus=self.bus,
@@ -96,7 +99,7 @@ class FultosApp:
         stt = SpeechToText(self.settings.voice.stt)
         self.link.bridge = LinkBridge(self.manager, self.bus, stt)
         self.voice = VoiceRuntime(self.settings.voice, self.link.bridge, self.db,
-                                  self.overlay.set_status)
+                                  self.overlay.set_status, self.speaker)
         self.overlay.on_ui = self._ui
         await self.voice.start()
         await self.link.start()
@@ -108,6 +111,8 @@ class FultosApp:
         self._stop_event.set()
         if self.overlay is not None:
             self.overlay.set_status(agent="stopping", task="")
+        if self.network is not None:
+            await self.network.stop()
         if self.voice is not None:
             await self.voice.stop()
         if self.link is not None:
@@ -183,8 +188,6 @@ class FultosApp:
             startup.cancel()
             stopping.cancel()
             await asyncio.gather(startup, stopping, return_exceptions=True)
-
-    # --- channels (registered here per 10 §4) --------------------------------
 
     async def _start_channels(self) -> None:
         """Telegram first; a broken channel degrades instead of crashing (13 §10)."""

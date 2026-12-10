@@ -190,3 +190,12 @@ Recheck the Edge tab and address bar before sending browser input. A trailing
 report-only step uses prior tool observations. Active steps need their own
 evidence. Short local voice commands reuse one Whisper encoder pass. Longer
 clips and uncertain recognitions use the standard decoder.
+
+2026-12-09 H1–H4 — Use local two-step plans for the recurring YouTube and Windows
+requests. Reuse a matching, recently verified YouTube video when its timer is
+still moving. Write to an empty Notepad editor through UI Automation where
+supported and read the contents back. Rank verified models by response time
+when a role is Automatic. Keep credentials scoped to their tested endpoints.
+Measure pill connection quality with an unauthenticated probe to the Fast API.
+Use installed Windows voices for speech. A missing Hindi voice falls back to
+Hinglish announcements.

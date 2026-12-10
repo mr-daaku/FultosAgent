@@ -20,6 +20,7 @@ log = get_logger("brain")
 UI_CHANGING = (
     "mouse.", "keyboard.", "ui.", "windows.ui_click", "windows.focus", "windows.minimize",
     "windows.maximize", "windows.close", "windows.open_app", "browser.",
+    "windows.notepad_write", "windows.open_settings",
     "desktop.click", "desktop.set_value", "desktop.act", "desktop.open_surface",
 )
 
@@ -73,7 +74,7 @@ async def verify_action(
     ui = changes_ui(call.name)
     if not ui and not (step and step.check) and result.ok:
         return None
-    native = _verified_browser_action(call.name, result)
+    native = _verified_tool_action(call.name, result)
     after = await orientation.sample() if ui and (native is None or (step and step.check)) else None
     if not result.ok:
         verdict = Verdict("failed", "Tool did not complete the action.")
@@ -151,7 +152,7 @@ async def _native_evidence(
         youtube = name == "browser.web_search" and (parts.hostname or "").endswith("youtube.com")
 
         async def check_address(observed: orientation.Observation) -> Verdict:
-            from fultos.drivers.windows import uia_walk
+            from fultos.drivers.windows import edge_tabs, uia_walk
 
             for hwnd, title, process in observed.visible():
                 if process.casefold() != "msedge.exe":
@@ -159,6 +160,9 @@ async def _native_evidence(
                 folded = title.casefold()
                 if youtube and query and query in folded and "youtube" in folded:
                     return Verdict("ok", "YouTube results title is visible in Microsoft Edge.")
+                visible = await asyncio.to_thread(edge_tabs.address, hwnd)
+                if visible and edge_tabs.same_url(visible, data["url"]):
+                    return Verdict("ok", "Requested address is visible in Microsoft Edge.")
                 if await asyncio.to_thread(
                     uia_walk.contains_text, hwnd, url, address_bar=True,
                 ):
@@ -173,8 +177,12 @@ async def _native_evidence(
     return Verdict("uncertain", "No independent check for this outcome.")
 
 
-def _verified_browser_action(name: str, result: ToolResult) -> Verdict | None:
+def _verified_tool_action(name: str, result: ToolResult) -> Verdict | None:
     data = result.data if isinstance(result.data, dict) else {}
+    if name == "windows.notepad_write" and data.get("text_verified") is True:
+        return Verdict("ok", "Read the exact text back from Notepad.")
+    if name == "windows.open_settings" and data.get("page_verified") == "installed_apps":
+        return Verdict("ok", "Installed apps is visible in Windows Settings.")
     if name in {"browser.play_youtube", "browser.youtube_control"}:
         if data.get("paused") is True:
             return Verdict("ok", "YouTube player reported paused playback.")

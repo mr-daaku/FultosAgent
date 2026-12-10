@@ -1,7 +1,9 @@
 {
   "routes": {
     "asr": null,
-    "fast": "fast-backup"
+    "fast": "fast-backup",
+    "reasoning": "reasoning-backup",
+    "coding": "coding-backup"
   },
   "models": [
     {
@@ -9,7 +11,7 @@
       "model_id": "nvidia/nemotron-3.5-bolt-e4b",
       "task": "fast",
       "base_url": "https://integrate.api.nvidia.com/v1",
-      "api_key_env": "NVIDIA_API_KEY_FAST",
+      "api_key_env": "MODELS_API_KEY_FAST",
       "supports_tools": true,
       "supports_vision": false,
       "max_tokens": 2048,
@@ -25,7 +27,7 @@
       "model_id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
       "task": "fast",
       "base_url": "https://integrate.api.nvidia.com/v1",
-      "api_key_env": "NVIDIA_API_KEY_FAST",
+      "api_key_env": "MODELS_API_KEY_FAST",
       "supports_tools": true,
       "supports_vision": false,
       "max_tokens": 2048,
@@ -39,7 +41,7 @@
       "model_id": "stepfun-ai/step-5-preview",
       "task": "reasoning",
       "base_url": "https://integrate.api.nvidia.com/v1",
-      "api_key_env": "NVIDIA_API_KEY_REASONING",
+      "api_key_env": "MODELS_API_KEY_REASONING",
       "supports_tools": true,
       "supports_vision": false,
       "max_tokens": 4096,
@@ -56,7 +58,7 @@
       "model_id": "nvidia/nemotron-3-ultra-550b-a55b",
       "task": "reasoning",
       "base_url": "https://integrate.api.nvidia.com/v1",
-      "api_key_env": "NVIDIA_API_KEY_REASONING",
+      "api_key_env": "MODELS_API_KEY_REASONING",
       "supports_tools": true,
       "supports_vision": false,
       "max_tokens": 4096,
@@ -70,7 +72,7 @@
       "model_id": "thinkingmachines/inkling-2-small",
       "task": "coding",
       "base_url": "https://integrate.api.nvidia.com/v1",
-      "api_key_env": "NVIDIA_API_KEY_CODING",
+      "api_key_env": "MODELS_API_KEY_CODING",
       "supports_tools": false,
       "supports_vision": false,
       "max_tokens": 4096,
@@ -87,7 +89,7 @@
       "model_id": "stepfun-ai/step-5-preview",
       "task": "coding",
       "base_url": "https://integrate.api.nvidia.com/v1",
-      "api_key_env": "NVIDIA_API_KEY_CODING",
+      "api_key_env": "MODELS_API_KEY_CODING",
       "supports_tools": false,
       "supports_vision": false,
       "max_tokens": 4096,
@@ -101,7 +103,7 @@
       "model_id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
       "task": "vision",
       "base_url": "https://integrate.api.nvidia.com/v1",
-      "api_key_env": "NVIDIA_API_KEY_VISION",
+      "api_key_env": "MODELS_API_KEY_VISION",
       "supports_tools": false,
       "supports_vision": true,
       "max_tokens": 1024,
@@ -117,7 +119,7 @@
       "model_id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
       "task": "vision",
       "base_url": "https://integrate.api.nvidia.com/v1",
-      "api_key_env": "NVIDIA_API_KEY_VISION",
+      "api_key_env": "MODELS_API_KEY_VISION",
       "supports_tools": false,
       "supports_vision": true,
       "max_tokens": 1024,
@@ -125,6 +127,98 @@
       "timeout_s": 90,
       "fallbacks": [],
       "extra_body": {}
+    },
+    {
+      "name": "groq-auto-fast",
+      "provider": "groq",
+      "task": "fast",
+      "auto_discovered": true,
+      "model_id": "allam-2-7b",
+      "supports_tools": false,
+      "supports_vision": false,
+      "probe_ms": 223.8
+    },
+    {
+      "name": "groq-auto-reasoning",
+      "provider": "groq",
+      "task": "reasoning",
+      "auto_discovered": true,
+      "model_id": "openai/gpt-oss-20b",
+      "supports_tools": true,
+      "supports_vision": false,
+      "probe_ms": 549.5
+    },
+    {
+      "name": "groq-auto-asr",
+      "provider": "groq",
+      "task": "asr",
+      "auto_discovered": true,
+      "model_id": "whisper-large-v3",
+      "supports_tools": false,
+      "supports_vision": false,
+      "probe_ms": 345.1
+    },
+    {
+      "name": "groq-auto-coding",
+      "provider": "groq",
+      "task": "coding",
+      "auto_discovered": true,
+      "model_id": "allam-2-7b",
+      "supports_tools": false,
+      "supports_vision": false,
+      "probe_ms": 223.8
+    },
+    {
+      "name": "nvidia-auto-fast",
+      "provider": "nvidia",
+      "task": "fast",
+      "auto_discovered": true,
+      "model_id": "nvidia/nemotron-3.5-bolt-e4b",
+      "supports_tools": true,
+      "supports_vision": false,
+      "probe_ms": 673.3
+    },
+    {
+      "name": "nvidia-auto-vision",
+      "provider": "nvidia",
+      "task": "vision",
+      "auto_discovered": true,
+      "model_id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "supports_tools": false,
+      "supports_vision": true,
+      "probe_ms": 1494.1
+    },
+    {
+      "name": "nvidia-auto-reasoning",
+      "provider": "nvidia",
+      "task": "reasoning",
+      "auto_discovered": true,
+      "model_id": "nvidia/nemotron-3-ultra-550b-a55b",
+      "supports_tools": true,
+      "supports_vision": false,
+      "probe_ms": 1918.6
+    },
+    {
+      "name": "nvidia-auto-coding",
+      "provider": "nvidia",
+      "task": "coding",
+      "auto_discovered": true,
+      "model_id": "nvidia/nemotron-3.5-bolt-e4b",
+      "supports_tools": true,
+      "supports_vision": false,
+      "probe_ms": 673.3
     }
-  ]
+  ],
+  "providers": {
+    "groq": {
+      "base_url": "https://api.groq.com/openai/v1",
+      "api_key_env": "GROQ_API_KEY",
+      "credential_ref": "abdc50317acd497fb00708101939e3f8"
+    },
+    "nvidia": {
+      "base_url": "https://integrate.api.nvidia.com/v1",
+      "api_key_env": "MODELS_NVIDIA_API_KEY",
+      "credential_ref": ""
+    }
+  }
 }

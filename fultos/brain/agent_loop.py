@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fultos.brain import context_builder, loop_steps, orientation, playbooks
+from fultos.brain import context_builder, loop_steps, orientation, playbooks, quick_workflows
 from fultos.brain.loop_guard import LoopGuard
 from fultos.brain.loop_outcome import LoopOutcome as LoopOutcome
 from fultos.brain.loop_outcome import finish as _finish
@@ -15,7 +15,6 @@ from fultos.brain.loop_steps import attach_screenshot as _attach_screenshot
 from fultos.brain.loop_steps import emit_progress as _emit_progress  # noqa: F401
 from fultos.brain.loop_steps import needs_visual_check as needs_visual_check
 from fultos.brain.recovery import Recovery
-from fultos.brain.simple_tasks import direct_call
 from fultos.brain.verification_checks import Evidence
 from fultos.core.logger import get_logger
 from fultos.integrations.openai_compat import ToolCall
@@ -53,20 +52,9 @@ async def run(
         return _stopped(stop, guard, 0, llm)
     state = await loop_steps.init_state(ctx, task_text, guard.max_steps)
     mode = getattr(getattr(settings, "security", None), "mode", "normal")
-    if direct := direct_call(task_text):
-        call, summary = direct
+    if actions := quick_workflows.match(task_text):
         env = Evidence(ctx, registry, llm, orientation.Observation())
-        await guard.wait_resumed()
-        if stop := guard.check(0, tokens=_tokens(llm)):
-            return _stopped(stop, guard, 0, llm, state)
-        result, verdict = await loop_steps.checked_call(env, mode, state, call, 1)
-        if result.ok and verdict and verdict.status != "ok":
-            return _finish("failed", verdict.reason, 1, guard, llm)
-        if result.ok:
-            if isinstance(result.data, dict) and result.data.get("reused"):
-                summary = f"Focused existing window: {result.data['window']}."
-            return _finish("done", summary, 1, guard, llm)
-        return _finish("failed", result.error or "Could not complete the action.", 1, guard, llm)
+        return await quick_workflows.run(env, mode, state, guard, actions)
     messages = context_builder.build(task_text)
     hidden = loop_steps.disabled_tools(ctx, registry)
     tools = registry.schemas(exclude=hidden)

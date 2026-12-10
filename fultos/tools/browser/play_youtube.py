@@ -9,7 +9,7 @@ from time import monotonic, perf_counter
 from pydantic import BaseModel, Field
 
 from fultos.core.logger import get_logger
-from fultos.drivers.windows import edge, start_menu, youtube
+from fultos.drivers.windows import edge, edge_tabs, start_menu, youtube
 from fultos.tools.base import (
     Risk,
     Tool,
@@ -21,6 +21,7 @@ from fultos.tools.browser._player import _pointer, _verify_playing
 
 log = get_logger("browser")
 POLL_SECONDS = 0.35
+_GENERIC = frozenset({"song", "music", "video", "gaana", "gana"})
 
 
 class PlayYoutubeParams(BaseModel):
@@ -46,20 +47,51 @@ class PlayYoutube(Tool[PlayYoutubeParams]):
             video_id = youtube.video_id(query)
             url = (f"https://www.youtube.com/watch?v={video_id}" if video_id
                    else edge.search_url(query, youtube=True))
-            await open_page(ctx, url, youtube=True)
-            hwnd, target = await (_watch_window(video_id) if video_id else _select(query, ctx))
-            first, last = await _verify_playing(hwnd, target, ctx)
-            if tabs := session(ctx):
-                await asyncio.to_thread(tabs.remember, hwnd, "playing")
+            tabs = session(ctx)
+            reused = await asyncio.to_thread(_reusable, tabs, query) if tabs else None
+            if reused:
+                hwnd, target = reused
+                try:
+                    first, last = await _verify_playing(hwnd, target, ctx, timeout_s=3)
+                except RuntimeError:
+                    log.info("Existing YouTube playhead stalled. Checking a fresh result.")
+                    reused = None
+            if reused is None:
+                await open_page(ctx, url, youtube=True)
+                hwnd, target = await (_watch_window(video_id) if video_id else _select(query, ctx))
+                first, last = await _verify_playing(hwnd, target, ctx)
+            if tabs:
+                await asyncio.to_thread(tabs.remember, hwnd, "playing", query=query.casefold())
             log.info(f"YouTube playhead advanced {first:.1f} → {last:.1f} s "
-                     f"in {(perf_counter() - started):.2f} s")
+                     f"in {(perf_counter() - started):.2f} s reused={bool(reused)}")
             return ToolResult(ok=True, data={
                 "browser": "Microsoft Edge", "video_id": target,
                 "position_from_s": first, "position_to_s": last,
+                "reused": bool(reused),
             })
         except Exception as exc:  # noqa: BLE001 — tool errors stay in the task
             log.warning(f"YouTube playback failed: {type(exc).__name__}")
             return ToolResult(ok=False, error=str(exc))
+
+
+def _reusable(tabs: edge_tabs.BrowserTabs, query: str) -> tuple[int, str] | None:
+    query = query.casefold()
+    if query not in _GENERIC or not (tab := tabs.choose(youtube=True)) or not tab.selected:
+        return None
+    visit = tabs.visited.get(tab.ident)
+    if not visit or visit.outcome != "playing" or visit.query != query:
+        return None
+    try:
+        edge_tabs.focus(tab)
+    except (OSError, RuntimeError):
+        return None
+    active = edge_tabs.address(tab.hwnd)
+    target = youtube.video_id(active)
+    if not target or not edge_tabs.same_url(active, visit.url):
+        return None
+    if (player := youtube.player(tab.hwnd, target)) and player.playing and not player.ad:
+        return tab.hwnd, target
+    return None
 
 
 def _youtube_windows() -> list[int]:

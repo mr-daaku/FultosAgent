@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,20 +26,44 @@ class Preset:
 
 
 PRESETS = {
-    "groq": Preset("Groq", "https://api.groq.com/openai/v1", "GROQ_API_KEY"),
-    "openrouter": Preset("OpenRouter", "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
-    "agentrouter": Preset("AgentRouter", "https://agentrouter.org/v1", "AGENTROUTER_API_KEY"),
-    "nvidia": Preset("NVIDIA NIM", "https://integrate.api.nvidia.com/v1", "NVIDIA_API_KEY"),
-    "openai": Preset("OpenAI", "https://api.openai.com/v1", "OPENAI_API_KEY"),
-    "anthropic": Preset("Anthropic", "https://api.anthropic.com/v1", "ANTHROPIC_API_KEY"),
+    "groq": Preset("Groq", "https://api.groq.com/openai/v1", "MODELS_GROQ_API_KEY"),
+    "openrouter": Preset("OpenRouter", "https://openrouter.ai/api/v1", "MODELS_OPENROUTER_API_KEY"),
+    "agentrouter": Preset(
+        "AgentRouter", "https://agentrouter.org/v1", "MODELS_AGENTROUTER_API_KEY",
+    ),
+    "nvidia": Preset(
+        "NVIDIA NIM", "https://integrate.api.nvidia.com/v1", "MODELS_NVIDIA_API_KEY",
+    ),
+    "openai": Preset("OpenAI", "https://api.openai.com/v1", "MODELS_OPENAI_API_KEY"),
+    "anthropic": Preset(
+        "Anthropic", "https://api.anthropic.com/v1", "MODELS_ANTHROPIC_API_KEY",
+    ),
     "gemini": Preset(
         "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai",
-        "GEMINI_API_KEY",
+        "MODELS_GEMINI_API_KEY",
     ),
     "custom": Preset("Custom", "", ""),
 }
 CHAT_ROLES = ("fast", "reasoning", "coding", "vision")
 SERVICE = "FultosAgent provider keys"
+
+
+def env_name(provider: str) -> str:
+    scope = re.sub(r"[^A-Z0-9]+", "_", provider.upper()).strip("_")
+    return f"MODELS_{scope}_API_KEY" if scope else "MODELS_API_KEY"
+
+
+def credential_names(name: str) -> tuple[str, ...]:
+    if name.startswith("NVIDIA_API_KEY"):
+        name = name.replace("NVIDIA_API_KEY", "MODELS_API_KEY", 1)
+    if name.startswith("MODELS_API_KEY"):
+        return tuple(dict.fromkeys((name, name.replace("MODELS_API_KEY", "NVIDIA_API_KEY", 1),
+                                    "MODELS_API_KEY", "NVIDIA_API_KEY")))
+    if name == "MODELS_NVIDIA_API_KEY":
+        return (name, "MODELS_API_KEY", "NVIDIA_API_KEY")
+    if name.startswith("MODELS_") and name.endswith("_API_KEY"):
+        return (name, name.removeprefix("MODELS_"))
+    return (f"MODELS_{name}", name) if name.endswith("_API_KEY") else (name,)
 
 
 class Profile(BaseModel):
@@ -155,6 +180,8 @@ def save_profile(
         profile.credential_ref = old.get("credential_ref", "")
     elif profile.base_url == preset.base_url:
         profile.api_key_env = preset.api_key_env
+    elif not old and not preset.base_url:
+        profile.api_key_env = env_name(provider)
     if secret:
         profile.credential_ref = uuid4().hex
         _keyring().set_password(

@@ -7,7 +7,7 @@ import re
 import subprocess
 import winreg
 from dataclasses import dataclass
-from urllib.parse import quote_plus, urlsplit
+from urllib.parse import parse_qs, quote_plus, urlsplit
 
 from fultos.drivers.windows import start_menu, uia_walk, win_api
 
@@ -18,6 +18,39 @@ _OPEN = re.compile(
     re.I,
 )
 _SITES = {"youtube": "youtube.com", "you tube": "youtube.com"}
+_YOUTUBE = {"youtube.com", "www.youtube.com", "m.youtube.com"}
+
+
+def is_youtube(url: str) -> bool:
+    try:
+        return urlsplit(url).hostname in _YOUTUBE | {"youtu.be"}
+    except ValueError:
+        return False
+
+
+def same_url(first: str, second: str) -> bool:
+    if not first or not second:
+        return False
+    if first.rstrip("/") == second.rstrip("/"):
+        return True
+    try:
+        a, b = urlsplit(first), urlsplit(second)
+        if (
+            a.scheme in {"http", "https"} and b.scheme in {"http", "https"}
+            and a.hostname == b.hostname and a.port == b.port
+            and (a.path.rstrip("/"), parse_qs(a.query), a.fragment)
+            == (b.path.rstrip("/"), parse_qs(b.query), b.fragment)
+        ):
+            return True
+    except ValueError:
+        return False
+    if {a.hostname, b.hostname} <= _YOUTUBE and a.path in {"", "/"} and b.path in {"", "/"}:
+        return not (a.query or b.query)
+    terms = parse_qs(a.query).get("search_query")
+    return bool(
+        terms and is_youtube(first) and is_youtube(second) and a.path == b.path == "/results"
+        and terms == parse_qs(b.query).get("search_query")
+    )
 
 
 def normalize_url(value: str) -> str:

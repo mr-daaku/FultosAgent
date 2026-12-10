@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from PySide6.QtCore import QPoint, QPropertyAnimation, QRect, QSettings, QSize, Qt, Signal
 from PySide6.QtGui import QMouseEvent, QScreen
-from PySide6.QtWidgets import QApplication, QLabel, QWidget
+from PySide6.QtWidgets import QApplication, QLabel
 
 from fultos.ui import theme
+
+if TYPE_CHECKING:
+    from fultos.cursor.status_pill import StatusPill
 
 
 def clamp_position(point: QPoint, size: QSize, work_area: QRect) -> QPoint:
@@ -21,7 +26,7 @@ def clamp_position(point: QPoint, size: QSize, work_area: QRect) -> QPoint:
 class DragGrip(QLabel):
     collapsed = Signal()
 
-    def __init__(self, pill: QWidget, settings: QSettings | None = None) -> None:
+    def __init__(self, pill: StatusPill, settings: QSettings | None = None) -> None:
         super().__init__("⋮⋮", pill)
         self.pill = pill
         self.settings = settings if settings is not None else QSettings("FultosAgent", "Desktop")
@@ -51,7 +56,7 @@ class DragGrip(QLabel):
 
     def _place(self, screen: QScreen, point: QPoint | None = None) -> None:
         area = screen.availableGeometry()
-        width = 184 if getattr(self.pill, "collapsed", False) else self.pill.preferred_width
+        width = self.pill.pill_width
         self.pill.setFixedSize(min(width, max(1, area.width() - 32)), 52)
         if point is None:
             point = QPoint(area.center().x() - self.pill.width() // 2, area.top() + 12)

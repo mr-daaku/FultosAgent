@@ -81,6 +81,13 @@ This is the builder AI's **work order**. Do tasks strictly in order. After each 
 - [x] **G3** Warm local transcription and measure voice-to-action latency.
 - [x] **G4** Reduce log noise, verify end to end and document Android changes.
 
+## Fast workflows and desktop preferences
+
+- [x] **H1** Route the reported compound requests to verified local tools and tighten Edge address checks.
+- [x] **H2** Add generic model credentials, multi-provider discovery and automatic role routing.
+- [x] **H3** Reduce PC transcription latency and measure it end to end.
+- [x] **H4** Add spoken progress, voice preferences, connection quality and pill minimize.
+
 ## PHASE 1 — Core agent completion
 
 - [ ] **T1.10** Confirmation flow: `security/confirmation.py` + `channels/telegram/confirm_buttons.py` (Allow once / Allow for task / Deny, timeout). Replace the T1.2 stub.

@@ -38,7 +38,7 @@ class LocalWhisper:
         with self._lock:
             model = self._load()
             try:
-                if (result := decode_command(model, audio, lang, prompt)) is not None:
+                if (result := decode_command(model, audio, lang)) is not None:
                     return result
             except Exception as exc:  # noqa: BLE001 — use the standard adapter on backend drift
                 log.debug(f"Short command decoder fallback: {type(exc).__name__}")

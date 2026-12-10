@@ -57,12 +57,14 @@ python main.py
 ```
 Put your cursor image at `assets/cursor.svg`.
 
-Use **+** in the desktop status pill to open Settings. On **Models**, choose a provider,
-enter its API URL and key, and use **Test** to load available model IDs. Add or edit an entry,
-then choose its default role. API keys are stored in Windows Credential Manager.
+Use **+** in the desktop status pill to open Settings. On **Models**, add your providers
+and use **Test all** to load working models for Fast, Vision and the other roles.
+Set a role to **Automatic** to use its fastest verified model across providers.
+Keys entered in Settings are stored in Windows Credential Manager.
 
-Drag the grip on the left to move the status pill. **Stop** cancels work and shuts down
-FultosAgent. The pill remembers its position when the agent starts again.
+Drag the grip on the left to move the status pill. The pill remembers its position.
+**−** keeps the task title, Settings and the restore button visible. **Stop** cancels work
+and shuts down FultosAgent. The connection chip shows response latency to the Fast model's API.
 
 Website links and searches open in Microsoft Edge. Music requests use YouTube in Edge.
 Say **song chalao** to play a result, **dusra song bajao** to play a recommendation
@@ -75,6 +77,8 @@ Link starts off. On your home Wi-Fi or personal hotspot, enable it in **Settings
 then click **Show QR to connect phone**. In the phone app, open **Home → Scan & Connect**.
 For manual pairing, enter the displayed PC address, port and key in the phone app.
 The **Voice** page configures transcription and the PC push-to-talk input.
+Use **Spoken language** and **Voice** to choose how progress is spoken on the PC.
+Speech uses installed Windows voices. **Announce actions** controls progress announcements.
 On a PC without an input device, the pill shows **No mic** and phone voice still works.
 Use `/link status`, `/link regen`, and `/link off` from your Telegram chat.
 See [Phone testing](docs/PHONE_TEST.md) for connection and mock-phone steps.

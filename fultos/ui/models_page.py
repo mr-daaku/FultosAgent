@@ -5,12 +5,10 @@ from __future__ import annotations
 from contextlib import suppress
 from threading import Thread
 
-import httpx
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QApplication, QComboBox, QLineEdit, QPushButton, QWidget
+from PySide6.QtWidgets import QApplication, QComboBox, QInputDialog, QLineEdit, QPushButton, QWidget
 
-from fultos.core import providers
-from fultos.core.config import load_models, require_env, require_model_key
+from fultos.core import provider_checks, providers
 from fultos.security.secrets import remember_secret
 from fultos.ui import theme
 from fultos.ui.form import form_for, hint, row, saved
@@ -18,7 +16,7 @@ from fultos.ui.model_editor import ROLES, ModelEditor
 
 
 class ModelsPage(QWidget):
-    tested = Signal(str, list)
+    tested = Signal(object)
 
     def __init__(self) -> None:
         super().__init__()
@@ -26,26 +24,28 @@ class ModelsPage(QWidget):
         self.sharing = False
         form = form_for(self)
         self.provider = QComboBox()
-        self.url = QLineEdit()
-        self.key = QLineEdit()
+        self.url, self.key = QLineEdit(), QLineEdit()
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
         self.show_key = QPushButton("Show")
         copy = QPushButton("Copy")
         self.test = QPushButton("Test")
+        self.test_all = QPushButton("Test all")
         self.feedback = hint()
-        for code, preset in providers.PRESETS.items():
-            self.provider.addItem(preset.name, code)
-        for name in self.document.get("providers", {}):
-            if self.provider.findData(name) < 0:
-                self.provider.addItem(name, name)
-        form.addRow("Provider", self.provider)
+        for code in dict.fromkeys((*providers.PRESETS, *self.document.get("providers", {}))):
+            preset = providers.PRESETS.get(code)
+            self.provider.addItem(preset.name if preset else code, code)
+        add = QPushButton("Add provider")
+        add.clicked.connect(self._add_provider)
+        form.addRow("Provider", row(self.provider, add))
         form.addRow("API base URL", self.url)
         form.addRow("API key", row(self.key, self.show_key, copy))
-        form.addRow(self.test, self.feedback)
-        form.addRow(hint("Test loads the provider’s available models. Defaults apply next task."))
+        form.addRow(row(self.test, self.test_all), self.feedback)
+        form.addRow(hint("Automatic picks the fastest verified model for each role."))
         self.routes = {}
         for role in ROLES:
             picker = self.routes[role] = QComboBox()
+            picker.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            picker.setMinimumContentsLength(10)
             form.addRow("Speech (ASR)" if role == "asr" else role.capitalize(), picker)
             picker.activated.connect(lambda _, role=role: self._choose(role))
         editor_toggle = QPushButton("Edit model entries")
@@ -60,7 +60,8 @@ class ModelsPage(QWidget):
         self.key.editingFinished.connect(self._save_profile)
         self.show_key.clicked.connect(self._toggle_key)
         copy.clicked.connect(self._copy)
-        self.test.clicked.connect(self._test)
+        self.test.clicked.connect(lambda: self._test(False))
+        self.test_all.clicked.connect(lambda: self._test(True))
         self.tested.connect(self._result)
         self._profile()
 
@@ -77,6 +78,16 @@ class ModelsPage(QWidget):
                                     else "Paste a provider key")
         self._reload()
 
+    def _add_provider(self) -> None:
+        name, accepted = QInputDialog.getText(self, "Add provider", "Provider name")
+        name = " ".join(name.split())[:48]
+        if accepted and name:
+            index = self.provider.findData(name)
+            if index < 0:
+                self.provider.addItem(name, name)
+                index = self.provider.count() - 1
+            self.provider.setCurrentIndex(index)
+
     def hide_secret(self, sharing: bool) -> None:
         self.sharing = sharing
         self.show_key.setEnabled(not sharing)
@@ -88,19 +99,8 @@ class ModelsPage(QWidget):
 
     def _saved_key(self) -> str:
         name = self.provider.currentData()
-        preset = providers.PRESETS.get(name, providers.PRESETS["custom"])
-        saved = self.document.get("providers", {}).get(name, {})
-        if ref := saved.get("credential_ref"):
-            if saved.get("base_url") == self.url.text().rstrip("/"):
-                return providers.get_key(name, saved["base_url"], ref) or ""
-        if self.url.text().rstrip("/") == preset.base_url:
-            with suppress(Exception):
-                return require_env(saved.get("api_key_env") or preset.api_key_env)
-        for entry in load_models():
-            if entry.base_url.rstrip("/") == self.url.text().rstrip("/"):
-                with suppress(Exception):
-                    return require_model_key(entry)
-        return ""
+        profile = provider_checks.profile_for(name, self.document, self.url.text())
+        return provider_checks.key_for(name, profile)
 
     def _copy(self) -> None:
         try:
@@ -126,9 +126,8 @@ class ModelsPage(QWidget):
         try:
             secret = self.key.text().strip() if self.key.isModified() else ""
             remember_secret(secret)
-            self.document = providers.save_profile(providers.read_document(),
-                                                   self.provider.currentData(),
-                                                   self.url.text().rstrip("/"), secret)
+            providers.save_profile(providers.read_document(), self.provider.currentData(),
+                                   self.url.text(), secret)
             self.key.setModified(False)
             self.url.setModified(False)
             self._reload()
@@ -138,38 +137,48 @@ class ModelsPage(QWidget):
             self.feedback.setText("Could not save. Check the URL and Windows keyring.")
             return False
 
-    def _test(self) -> None:
+    def _test(self, all_providers: bool) -> None:
         if not self._save_profile():
             return
         try:
-            url = providers.Profile(base_url=self.url.text()).base_url
-            key = self.key.text() or self._saved_key()
-        except Exception:  # noqa: BLE001
-            self.feedback.setText("Check the provider and saved key.")
+            current = providers.read_document()
+            names = (provider_checks.configured_names(current) if all_providers else
+                     [self.provider.currentData()])
+            jobs = [(name, provider_checks.profile_for(
+                name, current, "" if all_providers else self.url.text(),
+            )) for name in names]
+        except (OSError, ValueError):
+            self.feedback.setText("Check the provider URL.")
+            return
+        if not jobs:
+            self.feedback.setText("Add a provider first.")
             return
         self.test.setEnabled(False)
+        self.test_all.setEnabled(False)
         self.feedback.setText("Testing…")
 
         def check() -> None:
-            message, items = "Connection failed.", []
-            try:
-                response = httpx.get(f"{url}/models", headers={"Authorization": f"Bearer {key}"},
-                                     timeout=10, follow_redirects=False)
-                response.raise_for_status()
-                items = [item["id"] for item in response.json()["data"] if "id" in item][:200]
-                message = f"Connected · {len(items)} models"
-            except (httpx.HTTPError, ValueError, KeyError, TypeError):
-                pass
+            results = [provider_checks.probe(name, profile) for name, profile in jobs]
             with suppress(RuntimeError):
-                self.tested.emit(message, items)
+                self.tested.emit(results)
 
         Thread(target=check, daemon=True).start()
 
-    def _result(self, message: str, items: list[str]) -> None:
+    def _result(self, results: list[provider_checks.Check]) -> None:
         self.test.setEnabled(True)
-        self.feedback.setStyleSheet(f"color: {theme.OK if items else theme.ERROR};")
+        self.test_all.setEnabled(True)
+        try:
+            message, verified = provider_checks.apply_checks(results)
+            self._reload()
+        except (OSError, ValueError):
+            self.feedback.setText("Could not save tested models. Run Test again.")
+            return
+        active = self.provider.currentData()
+        for result in results:
+            if result.name == active and result.catalog:
+                self.editor.catalog(result.catalog.ids[:200])
+        self.feedback.setStyleSheet(f"color: {theme.OK if verified else theme.ERROR};")
         self.feedback.setText(message)
-        self.editor.catalog(items)
 
     def _reload(self) -> None:
         self.document = providers.read_document()
@@ -185,14 +194,7 @@ class ModelsPage(QWidget):
 
     def _choose(self, role: str) -> None:
         try:
-            current = providers.read_document()
-            routes = dict(current.get("routes", {}))
-            selected = self.routes[role].currentData()
-            if selected:
-                routes[role] = selected
-            else:
-                routes.pop(role, None)
-            providers.save_document({**current, "routes": routes}, current)
+            provider_checks.set_route(role, self.routes[role].currentData())
             saved(self.feedback)
         except (OSError, ValueError):
             self.feedback.setText("Could not save the default model.")

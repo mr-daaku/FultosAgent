@@ -62,8 +62,13 @@ def test_models_json_shape() -> None:
     data = json.loads((ROOT / "models.json").read_text(encoding="utf-8"))
     allowed = {"fast", "reasoning", "coding", "vision", "embedding", "asr", "tts"}
     assert isinstance(data["models"], list) and data["models"]
+    profiles = data.get("providers", {})
     for entry in data["models"]:
-        assert {"name", "model_id", "task", "base_url", "api_key_env"} <= set(entry)
+        assert {"name", "model_id", "task"} <= set(entry)
+        endpoint = profiles[entry["provider"]] if entry.get("provider") else entry
+        assert {"base_url", "api_key_env"} <= set(endpoint)
+        assert isinstance(endpoint["base_url"], str) and endpoint["base_url"]
+        assert isinstance(endpoint["api_key_env"], str)
         assert entry["task"] in allowed
         assert isinstance(entry["model_id"], str) and entry["model_id"]
 

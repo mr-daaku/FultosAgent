@@ -107,11 +107,13 @@ def load_settings(settings_file: Path | None = None) -> Settings:
 
 def require_env(name: str) -> str:
     """Return a required credential from env/.env; ConfigError names the key to add."""
-    value = os.environ.get(name) or (
-        dotenv_values(paths.ENV_FILE).get(name) if paths.ENV_FILE.is_file() else None)
-    if not value:
-        raise ConfigError(f"Missing key '{name}' — add it to .env (see .env.example)")
-    return value
+    file_values = dotenv_values(paths.ENV_FILE) if paths.ENV_FILE.is_file() else {}
+    names = providers.credential_names(name)
+    for source in (os.environ, file_values):
+        for alias in names:
+            if value := source.get(alias):
+                return value
+    raise ConfigError(f"Missing key '{names[0]}' — add it to .env (see .env.example)")
 
 
 # --- models.json (13 §1: owner picks the actual model ids, never the builder) -
@@ -129,6 +131,7 @@ class ModelEntry(BaseModel):
     credential_ref: str = ""
     supports_tools: bool = True
     supports_vision: bool = False
+    probe_ms: float | None = None
     max_tokens: int = 2048
     temperature: float = 0.2
     timeout_s: float = 60.0
@@ -145,7 +148,10 @@ def parse_models(document: dict[str, Any]) -> list[ModelEntry]:
     models = [ModelEntry.model_validate(entry) for entry in entries]
     if len({entry.name for entry in models}) != len(models):
         raise ValueError("Give each model entry a unique name.")
-    return sorted(models, key=lambda entry: entry.name != routes.get(entry.task))
+    return sorted(models, key=lambda entry: (
+        entry.name != routes.get(entry.task),
+        entry.probe_ms if entry.probe_ms is not None else float("inf"),
+    ))
 
 
 def load_models(path: Path | None = None) -> list[ModelEntry]:
@@ -162,15 +168,17 @@ def load_models(path: Path | None = None) -> list[ModelEntry]:
 
 
 def require_model_key(entry: ModelEntry) -> str:
-    if entry.provider and entry.credential_ref:
-        from fultos.security.secrets import remember_secret
+    from fultos.security.secrets import remember_secret
 
+    if entry.provider and entry.credential_ref:
         key = providers.get_key(entry.provider, entry.base_url, entry.credential_ref)
         if key:
             remember_secret(key)
             return key
     if entry.api_key_env:
-        return require_env(entry.api_key_env)
+        key = require_env(entry.api_key_env)
+        remember_secret(key)
+        return key
     raise ConfigError(f"Set an API key for '{entry.provider or entry.name}' in model settings.")
 
 

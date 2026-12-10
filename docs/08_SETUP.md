@@ -33,12 +33,16 @@ FULTOS_API_TOKEN=            <generate-a-unique-local-token>
 FULTOS_API_PORT=8765
 
 # Model provider keys (names referenced by models.json → api_key_env)
-NVIDIA_API_KEY_FAST=
-NVIDIA_API_KEY_REASONING=
-NVIDIA_API_KEY_VISION=
-NVIDIA_API_KEY_CODING=
-NVIDIA_API_KEY_ASR=
-NVIDIA_API_KEY_TTS=
+MODELS_API_KEY=
+MODELS_API_KEY_FAST=
+MODELS_API_KEY_REASONING=
+MODELS_API_KEY_VISION=
+MODELS_API_KEY_CODING=
+MODELS_API_KEY_ASR=
+MODELS_API_KEY_TTS=
+MODELS_GROQ_API_KEY=
+MODELS_OPENROUTER_API_KEY=
+MODELS_OPENAI_API_KEY=
 
 # Optional
 LOG_LEVEL=INFO
@@ -47,27 +51,31 @@ Keys are added by the OWNER himself. The builder AI must never invent or hard-co
 
 ## 5. `models.json` (example shape — owner fills ids/keys)
 
-The **+** button in the desktop status pill opens **Providers**, **Models**, and **Default models**.
-Choose a provider, save its base URL and key, then add the model's exact API ID and role.
-The default for each role can come from a different provider. The running agent loads changes
-before the next task. Anthropic and Gemini presets use their OpenAI compatible endpoints.
+Open **+ → Models**. Choose a preset or use **Add provider**, then enter its base URL and
+key. **Test** checks the selected provider. **Test all** checks every configured provider.
+Working models are added to the role pickers. **Automatic** chooses the fastest verified route
+across providers and uses the other configured models as fallbacks. Selecting a specific model
+pins that role. Changes load before the next task. The CLI equivalent is
+`python scripts/setup_models.py --all`. Anthropic and Gemini use their OpenAI-compatible endpoints.
 
 Existing entries with `base_url` and `api_key_env` still load. Entries with a `provider` inherit
 the endpoint and credential from `providers`, and `routes` maps each role to its default
-model entry name. Keys entered in the dialog go to Windows Credential Manager. A Vision
+model entry name. Legacy `NVIDIA_API_KEY_*` names still resolve. New configurations can
+use `MODELS_API_KEY`, role-specific keys or one `MODELS_<PROVIDER>_API_KEY` per provider.
+Keys entered in the dialog go to Windows Credential Manager. A Vision
 selection alone does not enable sending PC screenshots to a model.
 
 ```json
 {
   "models": [
     {"name": "fast-main",     "model_id": "<model id from provider>", "task": "fast",
-     "base_url": "https://integrate.api.nvidia.com/v1", "api_key_env": "NVIDIA_API_KEY_FAST",
+     "base_url": "https://integrate.api.nvidia.com/v1", "api_key_env": "MODELS_API_KEY_FAST",
      "supports_tools": true, "max_tokens": 2048, "temperature": 0.2, "fallbacks": []},
     {"name": "reasoning-main","model_id": "<model id>", "task": "reasoning",
-     "base_url": "https://integrate.api.nvidia.com/v1", "api_key_env": "NVIDIA_API_KEY_REASONING",
+     "base_url": "https://integrate.api.nvidia.com/v1", "api_key_env": "MODELS_API_KEY_REASONING",
      "supports_tools": true, "max_tokens": 4096, "temperature": 0.3, "fallbacks": ["fast-main"]},
     {"name": "vision-main",   "model_id": "<model id>", "task": "vision",
-     "base_url": "https://integrate.api.nvidia.com/v1", "api_key_env": "NVIDIA_API_KEY_VISION",
+     "base_url": "https://integrate.api.nvidia.com/v1", "api_key_env": "MODELS_API_KEY_VISION",
      "supports_tools": false, "max_tokens": 1024, "temperature": 0.1, "fallbacks": []}
   ]
 }
@@ -129,8 +137,14 @@ python main.py --debug      # console window + verbose logs
 ## 8. Run in background / autostart
 
 Send `/voice on` or `/voice off` from Telegram to control speech on the PC's default audio
-device. Use `/cursor on` or `/cursor off` to show or hide the cursor. `/screenshot` saves a
-file under `data/screenshots/` on the PC.
+device. Under **+ → Voice**, choose whether to announce actions, the spoken language
+and the installed voice preference. Hindi uses Hinglish cues with an available voice
+when Windows has no Hindi voice. Use `/cursor on` or `/cursor off` to control the cursor.
+`/screenshot` saves a file under `data/screenshots/` on the PC.
+
+The pill's Internet grade reflects a small HTTP probe to the configured Fast model API.
+Its tooltip shows the measured latency. The **−** button keeps the title, Settings and
+the restore button visible.
 
 ```powershell
 python scripts/install_autostart.py     # Task Scheduler "At log on", runs pythonw.exe main.py

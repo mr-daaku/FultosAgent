@@ -10,7 +10,7 @@ from fultos.integrations.openai_compat import ToolCall
 YOUTUBE = r"you ?tube(?:\.com)?"
 ON = r"(?:on|pe|par|per|me|mei|mein)"
 _ITEM = r"(?:song|music|video|gaana|gana|track)"
-_PLAY = r"(?:chalao|chala do|chala de|chalado|bajao|baja do|play(?: karo| kro| kar do)?)"
+_PLAY = r"(?:chalao|chao|chala do|chala de|chalado|bajao|baja do|play(?: karo| kro| kar do)?)"
 _ADD = re.compile(r"\b(?:then|phir|download|subscribe)\b|\band (?:open|close|click|set)\b"
                   r"|\b(?:mat|nahi|nahin)$", re.I)
 _NEXT = re.compile(

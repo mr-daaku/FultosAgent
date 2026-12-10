@@ -69,5 +69,6 @@ link:
 
 voice:
   stt: {provider: auto, language: auto}
+  tts: {progress: true, language: auto, gender: auto}
   mic_enabled: true
   mic_device: ""

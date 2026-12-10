@@ -97,7 +97,10 @@ async def test_warm_up_only_loads_a_ready_local_model() -> None:
     local.transcribe.assert_not_called()
 
 
-def test_short_auto_command_uses_one_encoder_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(("frames", "padded"), [(102, 512), (750, 800)])
+def test_short_auto_command_uses_one_encoder_pass(
+    monkeypatch: pytest.MonkeyPatch, frames: int, padded: int,
+) -> None:
     np = pytest.importorskip("numpy")
     pytest.importorskip("faster_whisper")
     tokenizer = Mock()
@@ -111,9 +114,19 @@ def test_short_auto_command_uses_one_encoder_pass(monkeypatch: pytest.MonkeyPatc
     model.model.generate.return_value = [SimpleNamespace(
         sequences_ids=[[1, 2]], scores=[-0.2], no_speech_prob=0.01,
     )]
-    model.feature_extractor.return_value = np.zeros((80, 3000), dtype=np.float32)
+    model.get_prompt.return_value = [1, 2, 3]
+    model.feature_extractor.return_value = np.zeros((80, frames), dtype=np.float32)
     pcm = np.zeros(16000, dtype=np.float32)
-    assert decode_command(model, pcm, "auto", "Hinglish") == ("गाना चलाओ", "hi")
+    assert decode_command(model, pcm, "auto") == ("गाना चलाओ", "hi")
     model.encode.assert_called_once()
+    assert model.encode.call_args.args[0].shape == (80, padded)
+    assert "Notepad" in model.get_prompt.call_args.kwargs["hotwords"]
     model.model.detect_language.assert_called_once_with(model.encode.return_value)
     assert model.model.generate.call_args.args[0] is model.encode.return_value
+
+
+def test_long_audio_keeps_standard_decoder_path() -> None:
+    np = pytest.importorskip("numpy")
+    model = Mock()
+    assert decode_command(model, np.zeros(9 * 16000), "hi") is None
+    model.encode.assert_not_called()

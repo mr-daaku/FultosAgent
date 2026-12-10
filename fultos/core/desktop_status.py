@@ -33,14 +33,14 @@ class DesktopStatus:
         elif event.type == "task.started":
             self.task_id = event.task_id
             title = " ".join(redact(str(event.data.get("title", ""))).split())
-            self.overlay.set_status(agent="running", task=title[:180])
-        elif event.type == "task.progress":
+            self.overlay.set_status(agent="running", task=title[:180], step="")
+        elif event.type == "task.progress" and event.task_id == self.task_id:
             self.overlay.set_status(step=str(event.data.get("position", "")))
         elif event.type in ("agent.paused", "agent.resumed"):
             self.overlay.set_status(agent="paused" if event.type == "agent.paused" else "running")
         elif self.task_id is not None and event.task_id == self.task_id:
             self.task_id = None
             if event.data.get("status") == "cancelled":
-                self.overlay.set_status(agent="stopped", task="Task stopped")
+                self.overlay.set_status(agent="stopped", task="Task stopped", step="")
             else:
-                self.overlay.set_status(agent="ready", task="")
+                self.overlay.set_status(agent="ready", task="", step="")

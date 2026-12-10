@@ -20,8 +20,10 @@ from fultos.tools.base import (
 POLL_SECONDS = 0.35
 
 
-async def _verify_playing(hwnd: int, video_id: str, ctx: ToolContext) -> tuple[float, float]:
-    deadline = monotonic() + 22
+async def _verify_playing(
+    hwnd: int, video_id: str, ctx: ToolContext, *, timeout_s: float = 22,
+) -> tuple[float, float]:
+    deadline = monotonic() + timeout_s
     start: float | None = None
     latest_action = monotonic()
     play_clicked = False

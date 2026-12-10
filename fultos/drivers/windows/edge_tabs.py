@@ -6,12 +6,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 from time import monotonic, sleep
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 from fultos.drivers.input import user_activity
 from fultos.drivers.windows import edge, edge_tab_input, start_menu, uia_walk, win_api
-
-_YOUTUBE = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"}
+from fultos.drivers.windows.edge import is_youtube as is_youtube
+from fultos.drivers.windows.edge import same_url as same_url
 
 
 @dataclass(frozen=True)
@@ -26,26 +26,7 @@ class Tab:
 class Visit:
     url: str
     outcome: str
-
-
-def is_youtube(url: str) -> bool:
-    try:
-        return urlsplit(url).hostname in _YOUTUBE
-    except ValueError:
-        return False
-
-
-def _same_url(first: str, second: str) -> bool:
-    if not first or not second:
-        return False
-    if first.rstrip("/") == second.rstrip("/"):
-        return True
-    a, b = urlsplit(first), urlsplit(second)
-    terms = parse_qs(a.query).get("search_query")
-    return bool(
-        terms and is_youtube(first) and is_youtube(second) and a.path == b.path == "/results"
-        and terms == parse_qs(b.query).get("search_query")
-    )
+    query: str = ""
 
 
 def scan(hwnds: list[int] | None = None) -> list[Tab]:
@@ -134,12 +115,12 @@ class BrowserTabs:
         recent = list(self.visited.values())[-3:]
         return "\n".join(f"{urlsplit(visit.url).hostname}: {visit.outcome}" for visit in recent)
 
-    def remember(self, hwnd: int, outcome: str, url: str = "") -> None:
+    def remember(self, hwnd: int, outcome: str, url: str = "", *, query: str = "") -> None:
         tab = next((tab for tab in scan([hwnd]) if tab.selected), None)
         actual = address(hwnd)
-        if tab and actual and (not url or _same_url(actual, url)):
+        if tab and actual and (not url or same_url(actual, url)):
             self.visited.pop(tab.ident, None)
-            self.visited[tab.ident] = Visit(actual, outcome)
+            self.visited[tab.ident] = Visit(actual, outcome, query)
             if len(self.visited) > 32:
                 self.visited.pop(next(iter(self.visited)))
             self.last = tab.ident
@@ -149,9 +130,9 @@ class BrowserTabs:
         for tab in self._tabs():
             visit = self.visited.get(tab.ident)
             candidate = address(tab.hwnd) if tab.selected else (visit.url if visit else "")
-            if _same_url(candidate, url):
+            if same_url(candidate, url):
                 focus(tab)
-                if _wait_for(tab.hwnd, lambda active: _same_url(active, url), 1.0):
+                if _wait_for(tab.hwnd, lambda active: same_url(active, url), 1.0):
                     self.remember(tab.hwnd, "reused", url)
                     return url
         if reuse_youtube and (tab := self.choose(youtube=True)):
@@ -161,7 +142,7 @@ class BrowserTabs:
             if not _wait_for(tab.hwnd, is_youtube, 1.5):
                 raise OSError("The selected tab is no longer a YouTube page.")
             _navigate(tab, url, mode)
-            if not _wait_for(tab.hwnd, lambda active: _same_url(active, url), 5.0):
+            if not _wait_for(tab.hwnd, lambda active: same_url(active, url), 5.0):
                 raise OSError("Could not verify the requested address in the existing YouTube tab.")
             self.remember(tab.hwnd, "navigated", url)
             return url
@@ -169,7 +150,7 @@ class BrowserTabs:
         deadline = monotonic() + 2.0
         while monotonic() < deadline:
             hwnd = win_api.foreground_window()
-            if hwnd and _same_url(address(hwnd), url):
+            if hwnd and same_url(address(hwnd), url):
                 self.remember(hwnd, "opened", url)
                 break
             sleep(0.15)

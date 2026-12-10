@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from fultos.drivers.windows import youtube
+from fultos.drivers.windows import edge_tabs, youtube
 from fultos.tools.base import ToolContext
 from fultos.tools.browser import _player
 from fultos.tools.browser import play_youtube as play
@@ -52,6 +52,49 @@ async def test_stationary_playhead_does_not_count_as_success(
                         lambda hwnd, video_id: youtube.Player(12, True, False, None, None))
     with pytest.raises(RuntimeError, match="timer did not advance"):
         await play._verify_playing(42, VIDEO, ToolContext())
+
+
+async def test_repeat_generic_playback_verifies_the_same_video_without_search(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tab = edge_tabs.Tab(42, (1,), "YouTube", True)
+    url = f"https://www.youtube.com/watch?v={VIDEO}"
+    tabs = edge_tabs.BrowserTabs()
+    tabs.visited[tab.ident] = edge_tabs.Visit(url, "playing", "song")
+    monkeypatch.setattr(tabs, "choose", lambda **_: tab)
+    monkeypatch.setattr(tabs, "remember", lambda *_, **__: None)
+    focus = []
+    monkeypatch.setattr(edge_tabs, "focus", focus.append)
+    monkeypatch.setattr(edge_tabs, "address", lambda _hwnd: url)
+    monkeypatch.setattr(youtube, "player", lambda *_: youtube.Player(10, True, False, None, None))
+    verify = AsyncMock(return_value=(10, 11))
+    load = AsyncMock()
+    monkeypatch.setattr(play, "_verify_playing", verify)
+    monkeypatch.setattr(play, "open_page", load)
+    ctx = ToolContext(extra={"browser_tabs": tabs})
+    result = await play.TOOL.run(play.PlayYoutubeParams(query="song"), ctx)
+    assert result.ok and result.data["reused"]
+    assert focus == [tab]
+    verify.assert_awaited_once_with(tab.hwnd, VIDEO, ctx, timeout_s=3)
+    load.assert_not_called()
+
+
+async def test_a_stalled_reused_video_checks_a_fresh_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    verify = AsyncMock(side_effect=[RuntimeError("playhead stuck"), (5, 6)])
+    load = AsyncMock()
+    monkeypatch.setattr(play, "_reusable", lambda *_: (42, VIDEO))
+    monkeypatch.setattr(play, "_verify_playing", verify)
+    monkeypatch.setattr(play, "_select", AsyncMock(return_value=(42, VIDEO)))
+    monkeypatch.setattr(play, "open_page", load)
+    tabs = edge_tabs.BrowserTabs()
+    monkeypatch.setattr(tabs, "remember", lambda *_, **__: None)
+    ctx = ToolContext(extra={"browser_tabs": tabs})
+    result = await play.TOOL.run(play.PlayYoutubeParams(query="song"), ctx)
+    assert result.ok and not result.data["reused"]
+    load.assert_awaited_once()
+    assert verify.await_count == 2
 
 
 async def test_pointer_refuses_to_click_a_covered_window(monkeypatch: pytest.MonkeyPatch) -> None:

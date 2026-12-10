@@ -50,7 +50,9 @@ class TaskState:
     history: list[ActionRecord] = field(default_factory=list)
 
     def current(self) -> PlanStep | None:
-        return next((step for step in self.steps if step.status not in FINISHED), None)
+        return next((step for step in self.steps if step.status == "doing"), None) or next(
+            (step for step in self.steps if step.status not in FINISHED), None,
+        )
 
     def step(self, step_id: int) -> PlanStep | None:
         return next((step for step in self.steps if step.id == step_id), None)

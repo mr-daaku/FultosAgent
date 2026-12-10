@@ -112,7 +112,8 @@ async def test_planner_and_executor_see_playbooks(stored_task: Database) -> None
     registry.discover()
     llm = ScriptedLLM([text_reply(_task("Open Notepad", "Verify")), text_reply("Reported")])
     await agent_loop.run(
-        "Notepad kholo aur hello likho", llm=llm, registry=registry, db=stored_task,
+        "Notepad kholo aur hello likho, phir wahi text verify karo",
+        llm=llm, registry=registry, db=stored_task,
         settings=SimpleNamespace(agent=AgentCfg(orient=OrientCfg(enabled=False))), task_id="plan",
     )
     assert "notepad-write-save" in llm.calls[0]["messages"][1]["content"]

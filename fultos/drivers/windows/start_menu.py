@@ -26,6 +26,9 @@ _ALIASES = {
     "browser": "Microsoft Edge",
     "web browser": "Microsoft Edge",
     "explorer": "File Explorer",
+    "settings": "Settings",
+    "windows settings": "Settings",
+    "calculator": "Calculator",
 }
 _PROCESSES = {
     "visual studio code": ("code.exe",),
@@ -34,6 +37,7 @@ _PROCESSES = {
     "file explorer": ("explorer.exe",),
     "microsoft edge": ("msedge.exe",),
     "google chrome": ("chrome.exe",),
+    "settings": ("systemsettings.exe",),
 }
 _SURFACES = frozenset({
     "startmenuexperiencehost.exe", "searchhost.exe", "searchapp.exe", "searchui.exe",
@@ -168,6 +172,8 @@ def open_windows(target: str) -> list[tuple[int, str]]:
         process = _process_name(hwnd)
         if programs is not None:
             matched = process in programs
+            if name == "settings" and process == "applicationframehost.exe":
+                matched = title.casefold() in {"settings", "windows settings", "सेटिंग्स"}
         else:
             matched = bool(identity and process and
                            re.sub(r"[^a-z0-9]", "", process.removesuffix(".exe")) == identity)

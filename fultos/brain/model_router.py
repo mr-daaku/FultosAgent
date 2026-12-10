@@ -92,7 +92,8 @@ class ModelRouter:
             elif alt is not entry and alt not in chain:
                 chain.append(alt)
         for alt in self._by_role.get(entry.task, []):
-            if alt is not entry and alt not in chain and (entry.provider or alt.provider):
+            across = entry.provider or alt.provider or entry.base_url != alt.base_url
+            if alt is not entry and alt not in chain and across:
                 chain.append(alt)
         return chain
 

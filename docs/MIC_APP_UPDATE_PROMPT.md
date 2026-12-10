@@ -7,8 +7,9 @@ its Kotlin and Jetpack Compose code. Inspect `AudioCaptureEngine.kt`,
 
 The Windows agent already accepts PCM16 on Link v1, transcribes it locally,
 and runs the resulting task. It sends a final transcript or a voice error
-and clears the transcription status. Typical short commands took 2.9–4.1 s
-to transcribe on the target PC. The PC's STT timeout is 28 seconds.
+and clears the transcription status. Three short commands on the target PC
+took 0.37–0.50 s from the mock client's release to transcript after warm-up.
+The PC's STT timeout is 28 seconds.
 
 1. In `VoiceUtteranceController`, use a 35-second client guard starting when
    `audio.stop` is successfully queued. Track it by the utterance ID. End it

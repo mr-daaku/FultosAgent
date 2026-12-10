@@ -56,6 +56,19 @@ def chip(label: QLabel, status: str, dot: str) -> None:
     )
 
 
+def network_chip(label: QLabel, state: dict) -> None:
+    quality = str(state.get("quality", "—"))
+    color = {
+        "Poor": theme.ERROR, "Medium": theme.WARN, "Good": theme.OK,
+        "Fast": theme.OK, "Ultrafast": theme.OK,
+    }.get(quality, theme.TEXT_MUTED)
+    chip(label, quality, color)
+    latency = state.get("latency_ms")
+    detail = f"{latency} ms" if isinstance(latency, int) else "Unavailable"
+    label.setToolTip(f"Model API response latency · {detail}")
+    label.setAccessibleName(f"Model API network quality: {quality}")
+
+
 class TranscriptBubble(QLabel):
     def __init__(self, pill: QWidget) -> None:
         super().__init__(pill, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint

@@ -36,7 +36,14 @@ class SttCfg(BaseModel):
     language: Literal["auto", "hi", "en"] = "auto"
 
 
+class TtsCfg(BaseModel):
+    progress: bool = True
+    language: Literal["auto", "hi", "en", "hinglish"] = "auto"
+    gender: Literal["auto", "female", "male"] = "auto"
+
+
 class VoiceCfg(BaseModel):
     stt: SttCfg = Field(default_factory=SttCfg)
+    tts: TtsCfg = Field(default_factory=TtsCfg)
     mic_enabled: bool = True
     mic_device: str = ""

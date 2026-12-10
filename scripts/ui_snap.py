@@ -16,7 +16,9 @@ LINK = {"enabled": True, "key": KEY, "address": "192.168.137.24:8766", "port": 8
         "key_mode": "per_start", "adapters": [{"name": "Wi-Fi", "ip": "192.168.137.24"}],
         "monitors": [{"id": 1, "w": 1920, "h": 1080}], "device": "Mock phone"}
 VOICE = {"mic_enabled": True, "mic_device": "", "devices": [], "state": "no mic",
-         "available": "local", "stt": {"provider": "auto", "language": "auto"}}
+         "available": "local", "stt": {"provider": "auto", "language": "auto"},
+         "tts": {"progress": True, "language": "hinglish", "gender": "female"},
+         "output_status": "Using Microsoft Zira Desktop."}
 
 
 def demo_models() -> dict:
@@ -57,17 +59,21 @@ def render(output: Path, scale: int, *, link_only: bool = False) -> None:
             "working": {"agent": "running", "task": "Opening the Downloads folder", "step": "2/4"},
             "error": {"agent": "error", "telegram": "offline", "mic": "mic unavailable"},
             "collapsed": {},
+            "minimized": {"task": "Opening the Downloads folder"},
         }
         for name, values in (() if link_only else states.items()):
             pill.set_status({"agent": "ready", "telegram": "connected", "mic": "no mic",
+                             "network": {"quality": "Ultrafast", "latency_ms": 76},
                              "task": "", "step": "", "link": {}, **values})
-            if name == "collapsed":
+            if pill.collapsed != (name == "collapsed"):
                 pill.toggle_collapsed()
+            if pill.minimized != (name == "minimized"):
+                pill.toggle_minimized()
             app.processEvents()
             if not pill.grab().save(str(output / f"pill-{name}-{scale}.png")):
                 raise OSError(f"Could not save pill state {name}")
-        if pill.collapsed:
-            pill.toggle_collapsed()
+        if pill.minimized:
+            pill.toggle_minimized()
         window = SettingsWindow(pill)
         window.update_state({"link": LINK, "voice": VOICE})
         window.show()

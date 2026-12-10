@@ -71,11 +71,20 @@ async def test_app_start_and_stop(tmp_path: Path, monkeypatch, app_mutex: str) -
 
     monkeypatch.setattr("fultos.core.app.OverlayClient", FakeOverlay)
     monkeypatch.setattr("fultos.core.voice_runtime.mic_pc.devices", list)
+    monkeypatch.setattr("fultos.channels.voice.tts.speech.available", lambda: False)
+    measured = asyncio.Event()
+
+    async def measure(*_args: object) -> tuple[str, int]:
+        measured.set()
+        return "Good", 300
+
+    monkeypatch.setattr("fultos.core.connection_quality.measure", measure)
     app = FultosApp(db_path=tmp_path / "app.db")
     assert await app.start() is True
     assert app.settings is not None
     assert app.db is not None and app.registry is not None and app.bus is not None
     assert app.overlay is not None and started == [True]  # overlay wired (T1.9)
+    await asyncio.wait_for(measured.wait(), 2)
     await app.bus.emit("channel.status", channel="telegram", state="connected")
     await app.bus.emit("task.started", task_id="active", title="Open Notepad")
     await app.bus.emit("task.finished", task_id="queued", status="cancelled")
@@ -86,7 +95,7 @@ async def test_app_start_and_stop(tmp_path: Path, monkeypatch, app_mutex: str) -
     assert not link["viewing"] and not link["ticket"]
     assert status == {
         "agent": "running", "task": "Open Notepad", "telegram": "connected", "mic": "no mic",
-        "level": 0,
+        "level": 0, "step": "", "network": {"quality": "Good", "latency_ms": 300},
     }
     await app.bus.emit("task.finished", task_id="active", status="done")
     assert status["agent"] == "ready" and status["task"] == ""

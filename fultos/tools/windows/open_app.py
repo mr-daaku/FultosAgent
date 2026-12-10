@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from fultos.drivers.input import selector
 from fultos.drivers.input.base import InputError
-from fultos.drivers.windows import edge, open_paths, start_menu, win_api, win_state
+from fultos.drivers.windows import builtin_apps, edge, open_paths, start_menu, win_api, win_state
 from fultos.tools.base import (
     Risk,
     Tool,
@@ -72,6 +72,13 @@ class OpenApp(Tool[OpenAppParams]):
             target = start_menu.app_name(target)
             if windows := await asyncio.to_thread(start_menu.open_windows, target):
                 return await _reuse(ctx, target, windows[0])
+            if await asyncio.to_thread(builtin_apps.launch, target):
+                if existing := await _wait_for(lambda: _first_window(target), 4):
+                    opened = await _reuse(ctx, target, existing)
+                    if opened.ok:
+                        opened.data.update(reused=False, via="Windows app registration")
+                    return opened
+                raise OSError("Windows did not expose the launched app window")
             title = await _open_from_start(ctx, target)
         except OSError as exc:
             return ToolResult(ok=False,
@@ -96,6 +103,10 @@ async def _reuse(ctx: ToolContext, target: str, existing: tuple[int, str]) -> To
     if ctx.log:
         ctx.log.info(f"windows.open_app reused existing hwnd={hwnd}")
     return ToolResult(ok=True, data={"window": title, "hwnd": hwnd, "reused": True})
+
+
+def _first_window(target: str) -> tuple[int, str] | None:
+    return next(iter(start_menu.open_windows(target)), None)
 
 
 async def _wait_for(find: Callable[[], T | None], seconds: float) -> T | None:

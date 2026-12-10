@@ -35,6 +35,11 @@ def test_pages_and_capture_privacy(tmp_path: Path) -> None:
         window.update_state({"voice": {"state": "no mic", "issue": issue}})
         assert pill.mic.text() == "No STT"
         assert issue in pill.mic.toolTip() and issue in window.voice.status.text()
+        window.update_state({"voice": {"tts": {"language": "hi", "gender": "female"},
+                                       "output_status": "Hindi voice unavailable"}})
+        assert window.voice.output_language.currentData() == "hi"
+        assert window.voice.output_gender.currentData() == "female"
+        assert window.voice.output_status.text() == "Hindi voice unavailable"
     finally:
         window.close()
         pill.close()
