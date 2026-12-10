@@ -11,6 +11,8 @@ COMMANDS = [
     BotCommand("start", "help"),
     BotCommand("status", "current task + state"),
     BotCommand("plan", "show the active plan"),
+    BotCommand("perf", "timings for the last ten tasks"),
+    BotCommand("bad", "report a wrong action by replying to a result"),
     BotCommand("stop", "cancel the running task"),
     BotCommand("screenshot", "save a screenshot on the PC"),
     BotCommand("voice", "turn PC speech on or off"),

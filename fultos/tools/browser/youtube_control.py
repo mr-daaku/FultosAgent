@@ -9,9 +9,10 @@ from typing import Literal
 from pydantic import BaseModel
 
 from fultos.core.logger import get_logger
+from fultos.drivers.browser import media
 from fultos.drivers.windows import edge, edge_tabs, youtube, youtube_sidebar
 from fultos.tools.base import Risk, Tool, ToolContext, ToolResult
-from fultos.tools.browser._navigation import session
+from fultos.tools.browser._navigation import cdp, session
 from fultos.tools.browser._player import _pointer, _verify_playing
 
 log = get_logger("browser")
@@ -32,6 +33,10 @@ class YouTubeControl(Tool[YouTubeControlParams]):
     async def run(self, args: YouTubeControlParams, ctx: ToolContext) -> ToolResult:
         tabs = session(ctx) or edge_tabs.BrowserTabs()
         try:
+            if isolated := await cdp(ctx):
+                driver, context = isolated
+                if page := driver.active(context, youtube=True):
+                    return ToolResult(ok=True, data=await media.control(page, args.action))
             tab = await asyncio.to_thread(tabs.choose, youtube=True)
             if tab is None:
                 raise RuntimeError("No YouTube tab is open in Edge.")

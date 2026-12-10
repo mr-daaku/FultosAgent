@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 from fultos.channels.base import InboundMessage
 from fultos.channels.telegram.handlers import Deps
 from fultos.core.inbound import submit_inbound
+from fultos.core.latency import Latency, current
 from fultos.security import gate
-from fultos.storage.repositories import settings_repo
+from fultos.storage.repositories import perf_repo, settings_repo, tasks_repo
 from fultos.tools.base import ToolContext
 
 if TYPE_CHECKING:
@@ -29,7 +31,9 @@ class TelegramCommands:
             screenshot=self.screenshot, voice=app.speaker.command if app.speaker else None,
             cursor=self.cursor, link=self.link, mirror_link=self.mirror_link,
             deliver=app.manager.deliver_answer,
-            is_busy=lambda: app.manager is not None and app.manager.active_task_id() is not None,
+            is_busy=lambda: (app.manager is not None and not app.manager.parallel
+                             and app.manager.active_task_id() is not None),
+            approve=app.manager.approvals.resolve,
         )
 
     async def submit(self, message: InboundMessage) -> None:
@@ -57,15 +61,28 @@ class TelegramCommands:
 
     async def stop(self) -> str:
         assert self.app.manager is not None
-        active = self.app.manager.active_task_id()
-        if active is None:
-            return "Nothing running."
-        await self.app.manager.cancel(active)
-        return f"Stopping task {active[:8]}."
+        count = await self.app.manager.cancel_all()
+        return f"Stopping {count} task(s)." if count else "Nothing running."
 
     async def screenshot(self) -> str | None:
         app = self.app
         assert app.settings is not None and app.db is not None and app.registry is not None
+        task_id = str(uuid4())
+        trace = Latency()
+        await tasks_repo.create(app.db, id=task_id, channel="telegram", input_text="/screenshot")
+        trace.mark("start")
+        marker = current.set(trace)
+        try:
+            path = await self._capture()
+        finally:
+            current.reset(marker)
+        await tasks_repo.finish(app.db, task_id, status="done" if path else "failed")
+        await perf_repo.record(app.db, task_id, "telegram", trace)
+        return path
+
+    async def _capture(self) -> str | None:
+        app = self.app
+        assert app.settings is not None and app.registry is not None
         name, args = "screen.screenshot", {"fmt": app.settings.screen.capture_format}
         decision = await gate.check(name, args, db=app.db, mode=app.settings.security.mode,
                                     registry=app.registry, actor="telegram")

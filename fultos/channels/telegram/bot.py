@@ -19,6 +19,7 @@ from telegram.ext import Application, ContextTypes, MessageHandler, filters
 
 from fultos.channels.base import Channel, OutboundEvent
 from fultos.channels.telegram import handlers as h
+from fultos.channels.telegram.confirm_buttons import ConfirmButtons
 from fultos.channels.telegram.formatter import outgoing
 from fultos.channels.telegram.polling import COMMANDS, PollingBot
 from fultos.core.config import ConfigError, require_env
@@ -43,13 +44,13 @@ class TelegramChannel(Channel):
     def __init__(self, *, bus: EventBus | None = None, deps: h.Deps) -> None:
         super().__init__(bus=bus)
         self.deps = deps
+        self._confirm_buttons = ConfirmButtons(deps.approve)
         self._app: Application | None = None
         self._started = False
         self._connection = "offline"
         self._notifier = h.Notifier(send_text=self._out_text, edit_text=self._out_edit,
-                                    mirror_link=deps.mirror_link)
-
-    # --- lifecycle ----------------------------------------------------------
+                                    mirror_link=deps.mirror_link, gap=lambda: h.EDIT_GAP_S)
+        self._notify = self._notifier.handle
 
     async def start(self, *, polling: bool = True) -> None:
         if self._started:
@@ -64,14 +65,17 @@ class TelegramChannel(Channel):
                 await self._report_connection("offline")
                 return
         if self.bus is not None:
+            self._notify = self._notifier.enqueue if polling else self._notifier.handle
+            self.bus.subscribe("approval.requested", self._confirm_buttons.show)
             for event_type in BUS_EVENTS:
-                self.bus.subscribe(event_type, self._notifier.handle)
+                self.bus.subscribe(event_type, self._notify)
         self._started = True
         log.info("telegram channel started" + (" (polling)" if polling else " (no polling)"))
 
     async def _start_polling(self, token: str) -> None:
         bot = PollingBot(token, self._report_connection)
         self._app = Application.builder().bot(bot).build()
+        self._confirm_buttons.install(self._app)
         self._app.add_handler(MessageHandler(filters.COMMAND, self._dispatch))
         self._app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self._dispatch))
         self._app.add_error_handler(self._on_error)
@@ -85,9 +89,11 @@ class TelegramChannel(Channel):
         if not self._started and self._app is None:
             return
         if self._started and self.bus is not None:
+            self.bus.unsubscribe("approval.requested", self._confirm_buttons.show)
             for event_type in BUS_EVENTS:
-                self.bus.unsubscribe(event_type, self._notifier.handle)
+                self.bus.unsubscribe(event_type, self._notify)
         self._started = False
+        await self._notifier.close()
         await self._stop_transport()
         await self._report_connection("offline")
         log.info("telegram channel stopped")
@@ -111,7 +117,6 @@ class TelegramChannel(Channel):
             if self.bus is not None:
                 await self.bus.emit("channel.status", channel=self.name, state=state)
 
-    # --- inbound ------------------------------------------------------------
 
     async def _dispatch(self, update: Update, _ctx: ContextTypes.DEFAULT_TYPE) -> None:
         message, user, chat = update.effective_message, update.effective_user, update.effective_chat
@@ -120,6 +125,7 @@ class TelegramChannel(Channel):
         # remember the owner's chat before routing (route may return no events)
         if sec_auth.is_owner(user.id, chat.type):
             self._notifier.chat_id = chat.id
+        reply = getattr(message, "reply_to_message", None)
         events = await h.route(
             channel=self.name,
             user_ref=str(chat.id),
@@ -127,6 +133,7 @@ class TelegramChannel(Channel):
             chat_type=chat.type,
             text=message.text,
             deps=self.deps,
+            feedback_task=self._notifier.task_for(getattr(reply, "message_id", None)),
         )
         for event in events:
             await self.send(event)
@@ -135,7 +142,6 @@ class TelegramChannel(Channel):
         err = context.error if context else None
         log.error(f"telegram update failed: {type(err).__name__}: {err}")
 
-    # --- outbound (Channel contract) ---------------------------------------
 
     async def send(self, event: OutboundEvent) -> None:
         chat = self._notifier.chat_id
@@ -151,10 +157,6 @@ class TelegramChannel(Channel):
             await self._out_typing(chat)
         elif event.kind == "image" and event.image_path:
             await self._out_image(chat, event.image_path)
-        elif event.kind == "confirm":
-            log.warning("confirm cards land in T1.10 — dropping for now")
-
-    # --- transport (overridden by tests) -----------------------------------
 
     async def _out_text(self, chat_id: int, text: str) -> int | None:
         """Send `text` as MarkdownV2 chunks; returns the first message id."""

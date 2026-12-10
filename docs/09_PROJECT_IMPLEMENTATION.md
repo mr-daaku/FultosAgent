@@ -88,6 +88,18 @@ This is the builder AI's **work order**. Do tasks strictly in order. After each 
 - [x] **H3** Reduce PC transcription latency and measure it end to end.
 - [x] **H4** Add spoken progress, voice preferences, connection quality and pill minimize.
 
+## Command latency and grounding
+
+- [x] **W0** Add latency tracing and run the live 25-command baseline.
+- [x] **W1** Route skills, validated cache and one-call programs through the gate.
+- [x] **W2** Schedule program dependencies and independent tasks with resource locks and approval.
+- [x] **W3** Select a verified ASR route and dispatch one task as soon as the transcript is ready.
+- [x] **W4** Ground UI actions with accessibility, browser locators and verified selectors.
+- [x] **W5** Resolve installed applications and reuse warm desktop and provider state.
+- [x] **W6** Build the golden-set evaluator and owner feedback flow.
+- [x] **W7** Tune the compiler's provider, budget and fallback latency.
+- [x] **W8** Acknowledge quickly and show evidence and timings on completion.
+
 ## PHASE 1 — Core agent completion
 
 - [ ] **T1.10** Confirmation flow: `security/confirmation.py` + `channels/telegram/confirm_buttons.py` (Allow once / Allow for task / Deny, timeout). Replace the T1.2 stub.

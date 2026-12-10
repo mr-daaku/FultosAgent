@@ -4,25 +4,23 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
-from string import hexdigits
-from time import monotonic
+from time import perf_counter_ns
 
 from websockets.exceptions import ConnectionClosed
 
 from fultos.channels.base import InboundMessage
 from fultos.channels.voice.audio_in import Utterance
-from fultos.channels.voice.stt import SpeechToText, SttError
+from fultos.channels.voice.stt import SpeechToText
 from fultos.core.event_bus import Event, EventBus
 from fultos.core.inbound import submit_inbound
-from fultos.core.logger import get_logger
 from fultos.core.task_manager import TaskManager
 from fultos.link.audio_receiver import finish_utterance, start_utterance
 from fultos.link.phone_status import PhoneStatus
 from fultos.link.protocol import AudioChunk, Json, ProtocolError
 from fultos.link.session import Session
+from fultos.link.transcription import transcribe
 from fultos.security.secrets import redact
 
-log = get_logger("voice")
 STT_TIMEOUT = 28.0
 
 
@@ -107,61 +105,29 @@ class LinkBridge:
             await self.bus.emit("voice.state", state="idle")
             await self.status.idle(session, "Recording cancelled.")
         else:
-            self.speech = asyncio.create_task(self.transcribe(utterance, session, "phone"))
+            self.speech = asyncio.create_task(
+                self.transcribe(utterance, session, "phone", perf_counter_ns()),
+            )
 
-    async def transcribe(self, audio: Utterance, session: Session | None, source: str) -> None:
-        text = detail = ""
-        previous_provider = self.stt.available, self.stt.issue
-        started = monotonic()
-        try:
-            if not audio.accepted():
-                raise SttError("NO_SPEECH", "No speech was recorded.")
-            self.status.update("transcribing")
-            await self.bus.emit("voice.state", state="transcribing")
-            async with asyncio.timeout(STT_TIMEOUT):
-                result = await self.stt.transcribe(bytes(audio.pcm), audio.lang)
-            heard = redact(result.text).strip().rstrip(".?!।").strip()
-            if not heard:
-                raise SttError("NO_SPEECH", "No speech was heard.")
-            log.info(f"transcript source={source} backend={result.backend} model={result.model} "
-                     f"latency_ms={(monotonic()-started)*1000:.0f}")
-            uuid_hex = len(audio.id) == 32 and all(c in hexdigits for c in audio.id)
-            uid = audio.id if uuid_hex else redact(audio.id)
-            await self._send(session, {"t": "transcript", "utt": uid, "text": heard,
-                                       "final": True, "lang": result.language, "source": source})
-            await self.bus.emit("voice.transcript", text=heard)
-            text = heard
-        except TimeoutError:
-            detail = "Transcription timed out. Try a shorter recording."
-            await self._voice_error(session, source, "TIMEOUT", detail)
-        except SttError as exc:
-            detail = str(exc)
-            await self._voice_error(session, source, exc.code, detail)
-        except Exception as exc:  # noqa: BLE001 — keep the session usable after provider failures
-            detail = "Transcription failed. See Settings > Voice."
-            log.warning(f"Unexpected STT error: {type(exc).__name__}")
-            await self._voice_error(session, source, "STT_FAILED", detail)
-        finally:
-            await self.status.idle(session, detail)
-            await self.bus.emit("voice.state", state="idle")
-            if previous_provider != (self.stt.available, self.stt.issue):
-                await self.bus.emit("voice.provider")
-        if text:
-            await self._submit(session, text, True, source)
-
-    async def _voice_error(
-        self, session: Session | None, source: str, code: str, text: str,
+    async def transcribe(
+        self, audio: Utterance, session: Session | None, source: str, origin: int | None = None,
     ) -> None:
-        log.warning(f"transcription {code} source={source}")
-        await self._error(session, code, text)
+        await transcribe(self, audio, session, source, origin or perf_counter_ns(), STT_TIMEOUT)
 
     async def _submit(
         self, session: Session | None, text: str, voice: bool, source: str = "phone",
+        origin: int | None = None, stt_end: int | None = None, backend: str = "",
     ) -> None:
+        if text.strip().casefold() in {"stop", "ruko", "रुको"}:
+            stopped = await self.manager.control_active("stop_task")
+            reply = "Tasks stopped." if stopped else "No active tasks."
+            await self._send(session, {"t": "reply", "kind": "info", "text": reply})
+            return
         channel = "link" if source == "phone" else "pc_voice"
         device = session.device_id if session else "pc"
         task = await submit_inbound(self.manager, InboundMessage(
             channel=channel, user_ref=device, text=text, is_voice=voice,
+            received_ns=origin, stt_end_ns=stt_end, stt_backend=backend,
         ))
         self.jobs[task] = device
         self.status.update("thinking", text[:180])
@@ -178,7 +144,7 @@ class LinkBridge:
             return
         data = event.data
         if done:
-            kind = "done" if data.get("status") == "done" else "error"
+            kind = {"done": "done", "paused": "question"}.get(data.get("status"), "error")
             text = redact(str(data.get("summary", "Task finished.")))
             await self._send(session, {"t": "reply", "kind": kind, "text": text[:12000]})
             self.status.update("idle")

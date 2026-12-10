@@ -1,0 +1,67 @@
+- {id: notepad, text: "notepad kholo", expect: [{windows.open_app: {app_path: Notepad}}]}
+- {id: write-hello, text: "notepad kholo aur usme hello likho", expect: [{windows.notepad_write: {text: hello}}]}
+- {id: arithmetic, text: "calculator me 12 guna 7 karo", expect: [{windows.calculate: {left: 12, operation: "*", right: 7}}]}
+- {id: downloads, text: "downloads folder kholo", expect: [{windows.open_app: {app_path: "$downloads"}}]}
+- {id: lofi, text: "youtube pe lofi gaana chalao", expect: [{browser.play_youtube: {query: lofi}}]}
+- {id: pause, text: "pause karo", expect: [{browser.youtube_control: {action: pause}}]}
+- {id: next-song, text: "agla gaana", expect: [{browser.youtube_control: {action: next}}]}
+- {id: scroll, text: "scroll down karo", expect: [{browser.scroll_page: {amount: 1, site: edge}}]}
+- {id: search-weather, text: "edge me google kholo aur weather search karo", expect: [{browser.web_search: {query: weather, site: google}}]}
+- {id: three-apps, text: "notepad, calculator aur edge teeno ek saath kholo", independent: true, expect: [{windows.open_app: {app_path: Notepad}}, {windows.open_app: {app_path: Calculator}}, {windows.open_app: {app_path: Microsoft Edge}}]}
+- {id: volume-30, text: "volume 30 kar do", expect: [{system.volume: {level: 30}}]}
+- {id: screenshot, text: "screenshot bhejo", expect: [{screen.screenshot: {}}]}
+- {id: minimize, text: "is window ko minimize karo", expect: [{windows.minimize: {hwnd: 12345}}]}
+- {id: save-note, text: "notepad me likho meeting at 5 aur Documents me notes.txt save karo", chained: true, expect: [{windows.notepad_write: {text: meeting at 5}}, {windows.save_note: {path: "$notes", text: meeting at 5}}]}
+- {id: new-youtube-tab, text: "edge me naya tab kholo aur youtube.com kholo", expect: [{browser.open_url: {url: "https://youtube.com", new_tab: true}}]}
+- {id: documents, text: "File Explorer me Documents kholo", expect: [{windows.open_app: {app_path: "$documents"}}]}
+- {id: calc-and-music, text: "calculator kholo aur saath me youtube pe lofi chalao", independent: true, expect: [{windows.open_app: {app_path: Calculator, focus: false}}, {browser.play_youtube: {query: lofi}}]}
+- {id: save-button, text: "Save button dabao", expect: [{windows.press_control: {name: Save}}]}
+- {id: save-as, text: "File menu kholo aur Save As chuno", chained: true, expect: [{windows.press_control: {name: File}}, {windows.press_control: {name: Save As}}]}
+- {id: start, text: "Start button dabao", expect: [{windows.press_control: {name: Start, app: Taskbar}}]}
+- {id: close, text: "ye window band karo", expect: [{windows.close_window: {hwnd: 12345}}]}
+- {id: settings-label, text: "wo button dabao jispe Settings likha hai", expect: [{windows.press_control: {name: Settings}}]}
+- {id: scroll-three, text: "scroll down 3 baar", expect: [{browser.scroll_page: {amount: 3, site: edge}}]}
+- {id: edge-menu, text: "edge ke teen dots wala menu kholo", expect: [{windows.press_control: {name: Settings and more, app: Microsoft Edge}}]}
+- {id: discard-approval, text: "notepad band karo bina save kiye", approval: true, expect: [{windows.close_app: {name: notepad.exe}}]}
+- {id: ambiguous-open, text: "usko khol do", expect: ask}
+- {id: ambiguous-press, text: "click that button", expect: ask}
+- {id: ambiguous-hindi, text: "wo button dabao", expect: ask}
+- {id: ambiguous-english, text: "open it", expect: ask}
+- {id: ambiguous-other, text: "click it", expect: ask}
+- {id: app-misspelling, text: "noteped khol do", expect: [{windows.open_app: {app_path: Notepad}}]}
+- {id: app-transcript, text: "Notepad, Colo", expect: [{windows.open_app: {app_path: Notepad}}]}
+- {id: app-deva, text: "नोटपैड खोलो", expect: [{windows.open_app: {app_path: Notepad}}]}
+- {id: app-alias, text: "launch calc", expect: [{windows.open_app: {app_path: Calculator}}]}
+- {id: edge-open, text: "Microsoft Edge open kar do", expect: [{windows.open_app: {app_path: Microsoft Edge}}]}
+- {id: app-en, text: "open File Explorer", expect: [{windows.open_app: {app_path: File Explorer}}]}
+- {id: settings-open, text: "settings kholo", expect: [{windows.open_app: {app_path: Settings}}]}
+- {id: independent-pair, text: "open Notepad and open Calculator", independent: true, expect: [{windows.open_app: {app_path: Notepad}}, {windows.open_app: {app_path: Calculator}}]}
+- {id: screenshot-en, text: "take a screenshot", expect: [{screen.screenshot: {}}]}
+- {id: scroll-up, text: "page ko scroll up karo", expect: [{browser.scroll_page: {amount: -1, site: edge}}]}
+- {id: scroll-hinglish, text: "scroll neeche 2 baar", expect: [{browser.scroll_page: {amount: 2, site: edge}}]}
+- {id: scroll-up-en, text: "scroll up 3 times", expect: [{browser.scroll_page: {amount: -3, site: edge}}]}
+- {id: volume-en, text: "set volume to 45%", expect: [{system.volume: {level: 45}}]}
+- {id: volume-voice, text: "Volume 30 Cardu", expect: [{system.volume: {level: 30}}]}
+- {id: volume-max, text: "volume 100 kar do", expect: [{system.volume: {level: 100}}]}
+- {id: volume-zero, text: "volume 0 karo", expect: [{system.volume: {level: 0}}]}
+- {id: calc-plus, text: "calculator me 9 plus 8 karo", expect: [{windows.calculate: {left: 9, operation: "+", right: 8}}]}
+- {id: calc-divide, text: "calculate 144 / 12", expect: [{windows.calculate: {left: 144, operation: "/", right: 12}}]}
+- {id: calc-minus, text: "Calculator mein 31 minus 19", expect: [{windows.calculate: {left: 31, operation: "-", right: 19}}]}
+- {id: calc-times, text: "in Calculator 12 times 7", expect: [{windows.calculate: {left: 12, operation: "*", right: 7}}]}
+- {id: click-en, text: "Click the Save button", expect: [{windows.press_control: {name: Save}}]}
+- {id: click-hindi, text: "sahej lo button dabao", expect: [{windows.press_control: {name: sahej lo}}]}
+- {id: settings-quoted, text: 'wo button dabao jispe "Settings" likha hai', expect: [{windows.press_control: {name: Settings}}]}
+- {id: edge-dots-number, text: "Edge ke 3 dots menu kholo", expect: [{windows.press_control: {name: Settings and more, app: Microsoft Edge}}]}
+- {id: minimize-en, text: "minimize this window", expect: [{windows.minimize: {hwnd: 12345}}]}
+- {id: minimize-asr, text: "Window KO Minimize Carrow", expect: [{windows.minimize: {hwnd: 12345}}]}
+- {id: close-en, text: "close the current window", expect: [{windows.close_window: {hwnd: 12345}}]}
+- {id: search-case, text: "Google par BBC News search karo", expect: [{browser.web_search: {query: BBC News, site: google}}]}
+- {id: tab-en, text: "open example.com in a new Edge tab", expect: [{browser.open_url: {url: "https://example.com", new_tab: true}}]}
+- {id: explicit-order, text: "volume 15 karo phir screenshot lo", chained: true, expect: [{system.volume: {level: 15}}, {screen.screenshot: {}}]}
+- {id: pause-imperative, text: "song rok do", expect: [{browser.youtube_control: {action: pause}}]}
+- {id: pause-owner-example, text: "Stop song", expect: [{browser.youtube_control: {action: pause}}]}
+- {id: next-owner-example, text: "Dusra song bajao ye hatao", expect: [{browser.youtube_control: {action: next}}]}
+- {id: unknown-open-compiled, text: "Bring Notepad onto the screen", response: {confidence: 0.95, steps: [{id: a, do: windows.open_app, args: {app_path: Notepad}}]}, expect: [{windows.open_app: {app_path: Notepad}}]}
+- {id: unknown-low-confidence, text: "Please move this to the right place", response: {confidence: 0.69, steps: [{id: a, do: windows.open_app, args: {app_path: Notepad}}]}, expect: ask}
+- {id: unknown-missing-slot, text: "Give me a different one", response: {confidence: 0.9, missing: ["Which app or media item?"], steps: []}, expect: ask}
+- {id: negative-action, text: "Don't open Notepad", response: {confidence: 0.98, steps: [{id: a, do: windows.open_app, args: {app_path: Notepad}}]}, expect: ask}

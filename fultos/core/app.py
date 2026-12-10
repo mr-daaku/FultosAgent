@@ -113,10 +113,10 @@ class FultosApp:
             self.overlay.set_status(agent="stopping", task="")
         if self.network is not None:
             await self.network.stop()
-        if self.voice is not None:
-            await self.voice.stop()
         if self.link is not None:
             await self.link.stop()
+        if self.voice is not None:
+            await self.voice.stop()
         if self.manager is not None:
             await self.manager.stop()
             self.manager = None
@@ -142,7 +142,9 @@ class FultosApp:
 
     def _ui(self, event: dict) -> None:
         action = event.get("action", "")
-        if isinstance(action, str) and action.startswith("voice.") and self.voice:
+        if action == "approval.answer" and self.manager:
+            self.manager.approvals.resolve(str(event.get("id", "")), event.get("allow") is True)
+        elif isinstance(action, str) and action.startswith("voice.") and self.voice:
             self.voice.local_event(event)
         elif self.link:
             self.link.local_event(event)
@@ -156,7 +158,6 @@ class FultosApp:
         await self._stop_event.wait()
 
     async def run(self) -> int:
-        """Normal run loop: start, channels, wait for signal, stop cleanly."""
         if not await self.start():
             return 1
         loop = asyncio.get_running_loop()
@@ -190,7 +191,6 @@ class FultosApp:
             await asyncio.gather(startup, stopping, return_exceptions=True)
 
     async def _start_channels(self) -> None:
-        """Telegram first; a broken channel degrades instead of crashing (13 §10)."""
         assert self.settings is not None and self.bus is not None
         assert self.manager is not None
         if not self.settings.channels.telegram.enabled:

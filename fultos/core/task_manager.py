@@ -1,29 +1,27 @@
-"""Run desktop tasks on one FIFO worker and publish their state changes."""
+"""Run bounded, prioritized tasks and publish their state changes."""
 
 from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import Awaitable, Callable
-from contextlib import suppress
 from threading import Event
 from typing import Any
 
-from fultos.brain import agent_loop
-from fultos.brain.agent_loop import LoopOutcome
-from fultos.brain.llm_client import LLMClient
-from fultos.brain.loop_guard import LoopGuard
-from fultos.core import inbound
+from fultos.brain.loop_outcome import LoopOutcome
+from fultos.core import inbound, latency, task_runner
 from fultos.core.logger import get_logger
-from fultos.drivers.input import selector, user_activity
+from fultos.core.resource_locks import ResourceLocks
+from fultos.core.task_control import Active, TaskQueue
+from fultos.core.task_runner import Runner
+from fultos.drivers.browser.edge_cdp import EdgeCDP
+from fultos.drivers.windows.app_index import InstalledApps
 from fultos.drivers.windows.edge_tabs import BrowserTabs
-from fultos.security.gate import LOW_TRUST_ACTORS
+from fultos.security.confirmation import Confirmations
 from fultos.storage.db import Database
 from fultos.storage.repositories import tasks_repo
 from fultos.tools.base import ToolContext
 
 log = get_logger("agent")
-Runner = Callable[[str, str, LoopGuard, ToolContext], Awaitable[LoopOutcome]]
 
 
 class TaskManager:
@@ -43,81 +41,121 @@ class TaskManager:
         self.overlay, self.desktop = overlay, desktop
         self._llm, self._registry = llm, registry
         self._runner = runner
-        self._queue: asyncio.Queue[str] = asyncio.Queue()
-        self._worker: asyncio.Task[None] | None = None
-        self._active_id: str | None = None
-        self._active_guard: LoopGuard | None = None
-        self._active_ctx: ToolContext | None = None
+        self._queue = TaskQueue()
+        self._timings: dict[str, latency.Latency] = {}
+        self._workers: list[asyncio.Task[None]] = []
+        self._active: dict[str, Active] = {}
         self._shutdown = Event()
         self._browser_tabs = BrowserTabs()
+        self._browser_cdp = EdgeCDP()
+        self._installed = InstalledApps()
+        self._locks = ResourceLocks()
+        self.approvals = Confirmations(db, bus)
+
+    @property
+    def parallel(self) -> bool:
+        path = getattr(self.settings.agent, "fast_path", None)
+        return bool(path and path.enabled and path.parallel)
 
     def start(self) -> None:
-        if self._worker is None:
+        if not self._workers:
             self._shutdown = Event()
-            self._worker = asyncio.create_task(self._work())
-            log.info("task worker started (max_parallel_tasks=1)")
+            if self.launch_index:
+                self._installed.warm()
+            limit = self.settings.agent.max_parallel_tasks if self.parallel else 1
+            self._workers = [asyncio.create_task(self._work()) for _ in range(limit)]
+            log.info(f"task workers started (max_parallel_tasks={limit})")
 
     async def stop(self) -> None:
         self._shutdown.set()
-        if self._active_guard is not None:
-            self._active_guard.cancel("shutting down")
-        if self._worker is not None:
-            self._worker.cancel()
-            with suppress(asyncio.CancelledError):
-                await self._worker
-            self._worker = None
-        while not self._queue.empty():
-            await tasks_repo.cancel_pending(self.db, self._queue.get_nowait(), "Agent stopped.")
+        await self.cancel_all()
+        for worker in self._workers:
+            worker.cancel()
+        await asyncio.gather(*self._workers, return_exceptions=True)
+        self._workers.clear()
+        self._timings.clear()
+        await self._browser_cdp.close()
+        await self._installed.close()
 
-    async def submit(self, text: str, *, channel: str, user_ref: str | None = None) -> str:
+    @property
+    def launch_index(self) -> bool:
+        path = getattr(self.settings.agent, "fast_path", None)
+        return bool(path and path.enabled and path.launch_index)
+
+    async def submit(
+        self, text: str, *, channel: str, user_ref: str | None = None,
+        timing: latency.Latency | None = None,
+    ) -> str:
+        timing = timing or latency.Latency()
+        text, priority = self._queue.parse(text, self.parallel)
+        generation = self._queue.generation
         task_id = str(uuid.uuid4())
         await tasks_repo.create(self.db, id=task_id, channel=channel, user_ref=user_ref,
                                 input_text=text)
-        await self._emit("task.created", task_id=task_id, channel=channel)
-        if self._shutdown.is_set():
-            await tasks_repo.cancel_pending(self.db, task_id, "Agent stopped.")
+        timing.mark("ack")
+        await self._emit("task.created", task_id=task_id, channel=channel, title=text)
+        if self._shutdown.is_set() or generation != self._queue.generation:
+            await self._finish_queued(task_id, "cancelled")
         else:
-            self._queue.put_nowait(task_id)
+            self._timings[task_id] = timing
+            self._queue.put(task_id, priority)
         return task_id
 
     async def run_now(self, task_id: str) -> LoopOutcome | None:
+        generation = self._queue.generation
         row = await tasks_repo.get(self.db, task_id)
-        if row is None or row["status"] != "queued":
+        if self._shutdown.is_set() or generation != self._queue.generation:
+            await self._finish_queued(task_id, "cancelled")
+            return None
+        if row is None or row["status"] != "queued" or task_id in self._active:
             return None
         return await self._execute(row)
 
     async def cancel(self, task_id: str) -> bool:
-        if task_id == self._active_id and self._active_guard is not None:
-            self._active_guard.cancel()
+        if active := self._active.get(task_id):
+            active.cancel()
+            self.approvals.cancel(task_id)
             return True
         return await self._finish_queued(task_id, "cancelled")
 
     async def pause(self, task_id: str) -> bool:
-        if task_id == self._active_id and self._active_guard is not None:
-            self._active_guard.pause()
+        if active := self._active.get(task_id):
+            active.guard.pause()
             return True
         return await self._finish_queued(task_id, "paused")
 
     def active_task_id(self) -> str | None:
-        return self._active_id
+        return next(reversed(self._active), None)
+
+    async def cancel_all(self) -> int:
+        selected = self._queue.stop()
+        active = list(self._active.values())
+        for entry in active:
+            entry.cancel()
+            if entry.ctx.task_id:
+                self.approvals.cancel(entry.ctx.task_id)
+        results = await asyncio.gather(*(self.cancel(task_id) for task_id in selected))
+        return len(active) + sum(results)
 
     async def control_active(self, action: str) -> bool:
-        guard = self._active_guard
-        if guard is None:
-            return False
         if action == "stop_task":
-            guard.cancel()
-        else:
-            guard.suspend(action == "pause")
-            await self._emit("agent.paused" if action == "pause" else "agent.resumed",
-                             task_id=self._active_id)
+            return bool(await self.cancel_all())
+        task_id = self.active_task_id()
+        if not task_id:
+            return False
+        self._active[task_id].guard.suspend(action == "pause")
+        await self._emit("agent.paused" if action == "pause" else "agent.resumed", task_id=task_id)
         return True
 
+    def _context(self) -> ToolContext | None:
+        entry = self._active.get(self.active_task_id() or "")
+        return entry.ctx if entry else None
+
     def plan_views(self) -> tuple[str, str]:
-        return inbound.plan_views(self._active_ctx)
+        return inbound.plan_views(self._context())
 
     def deliver_answer(self, text: str) -> bool:
-        return inbound.deliver_answer(self._active_ctx, text)
+        return inbound.deliver_answer(self._context(), text)
 
     async def _work(self) -> None:
         while True:
@@ -129,72 +167,18 @@ class TaskManager:
                 raise
 
     def _runner_for(self) -> Runner:
-        if self._runner is not None:
-            return self._runner
-        if self._llm is None or self._registry is None:
-            raise RuntimeError("TaskManager needs runner=… or llm=+registry=")
+        return self._runner or task_runner.bind(self._llm, self._registry)
 
-        async def runner(
-            task_id: str, text: str, guard: LoopGuard, ctx: ToolContext
-        ) -> LoopOutcome:
-            if isinstance(self._llm, LLMClient):
-                await self._llm.begin_task()
-            return await agent_loop.run(
-                text, llm=self._llm, registry=self._registry, db=self.db,
-                settings=self.settings, ctx=ctx, guard=guard, task_id=task_id, actor=ctx.actor,
-            )
-
-        return runner
-
-    async def _execute(self, row: dict[str, Any]) -> LoopOutcome:
-        task_id = str(row["id"])
-        guard = LoopGuard(
-            max_steps=self.settings.agent.max_steps,
-            max_task_seconds=self.settings.agent.max_task_seconds,
-        )
-        self._active_id, self._active_guard = task_id, guard
-        ctx = ToolContext(task_id=task_id, settings=self.settings, db=self.db, bus=self.bus,
-                          cursor=self.overlay, log=log, drivers=self.desktop,
-                          actor=row["channel"] if row["channel"] in LOW_TRUST_ACTORS else "agent",
-                          extra={"offline": row["channel"] == "dev",
-                                 "browser_tabs": self._browser_tabs})
-        self._active_ctx = ctx
-        token = selector.shutdown_event.set(self._shutdown)
-        try:
-            await tasks_repo.mark_started(self.db, task_id)
-            await self._emit("task.started", task_id=task_id, title=str(row["input_text"]))
-            outcome = await self._runner_for()(task_id, str(row["input_text"]), guard, ctx)
-        except Exception as exc:  # noqa: BLE001 — runner must never crash the worker
-            log.exception(f"task {task_id} runner crashed")
-            outcome = LoopOutcome("failed", f"{type(exc).__name__}: {exc}")
-        finally:
-            selector.shutdown_event.reset(token)
-            if getattr(getattr(self.settings, "input", None), "restore_cursor_position", True):
-                user_activity.restore_cursor()
-            self._active_id, self._active_guard, self._active_ctx = None, None, None
-
-        await tasks_repo.finish(
-            self.db, task_id, status=outcome.status, summary=outcome.summary,
-            error=None if outcome.status == "done" else outcome.stop_reason or outcome.summary)
-        await tasks_repo.add_usage(self.db, task_id, steps=outcome.steps,
-                                   tokens_in=outcome.tokens_in, tokens_out=outcome.tokens_out)
-        await self._emit(f"task.{'failed' if outcome.status == 'failed' else 'finished'}",
-                         task_id=task_id, status=outcome.status,
-                         summary=outcome.summary, channel=row["channel"])
-        log.info(f"task {task_id} → {outcome.status} ({outcome.steps} steps)")
-        return outcome
+    async def _execute(self, row: dict[str, Any]) -> LoopOutcome | None:
+        return await task_runner.execute(self, row)
 
     async def _finish_queued(self, task_id: str, status: str) -> bool:
-        row = await tasks_repo.get(self.db, task_id)
-        if row is None or row["status"] != "queued":
+        if not await tasks_repo.finish_queued(self.db, task_id, status):
             return False
-        await tasks_repo.finish(self.db, task_id, status=status, summary=f"Task {status}.")
+        self._timings.pop(task_id, None)
         await self._emit("task.finished", task_id=task_id, status=status)
         return True
 
     async def _emit(self, event_type: str, **data: Any) -> None:
         if self.bus is not None:
-            try:
-                await self.bus.emit(event_type, **data)
-            except Exception as exc:  # noqa: BLE001 — events must never break a task
-                log.error(f"bus emit {event_type} failed: {type(exc).__name__}: {exc}")
+            await self.bus.emit(event_type, **data)

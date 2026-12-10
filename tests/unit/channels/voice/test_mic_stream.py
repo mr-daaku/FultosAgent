@@ -37,3 +37,20 @@ async def test_missing_input_is_nonfatal(monkeypatch) -> None:
     await asyncio.wait_for(ptt.task, 3)
     assert [call.args[0] for call in meter.await_args_list] == ["mic unavailable", "idle"]
     finish.assert_not_called()
+
+
+async def test_pc_endpoint_after_500ms_of_silence(monkeypatch) -> None:
+    def input_stream(_, receive):
+        receive(b"\x00\x20" * 1600)
+        for _ in range(5):
+            receive(bytes(3200))
+        return Mock()
+
+    monkeypatch.setattr(mic_stream.mic_pc, "open_input", input_stream)
+    finish = AsyncMock()
+    ptt = mic_stream.MicStream(AsyncMock(), finish)
+    ptt.start("", "auto")
+    await asyncio.wait_for(ptt.task, 2)
+    finish.assert_awaited_once()
+    utterance = finish.await_args.args[0]
+    assert utterance.end_ns and len(utterance.pcm) == 19200

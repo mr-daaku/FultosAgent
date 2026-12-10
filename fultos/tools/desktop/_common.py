@@ -31,7 +31,7 @@ def unknown_ref() -> ToolResult:
 
 async def invoke(
     ctx: ToolContext, args: tuple[str, ...], *, timeout: float | None = None,
-    ref: str | None = None,
+    ref: str | None = None, stdin: str | None = None,
 ) -> ToolResult:
     backend = ctx.drivers
     if not isinstance(backend, AgentDesktop) or not backend.available:
@@ -40,12 +40,14 @@ async def invoke(
     if ref and not refs.valid(ref):
         return unknown_ref()
     try:
-        reply = await backend.run(args, timeout=timeout)
+        reply = await backend.run(args, timeout=timeout, stdin=stdin)
         if not reply.ok:
             return await _error(ctx, backend, refs, reply)
         data = _public(ctx, reply)
         if args[0] in {"snapshot", "find"}:
             _remember(refs, args, data)
+        if args[0] == "get" and ref and isinstance(element := data.get("element"), dict):
+            refs.details[ref] = {**refs.details.get(ref, {}), **element}
         if ctx.log:
             ctx.log.debug(f"desktop.{args[0]} delivered {len(data.get('rows', []))} UI rows")
         return ToolResult(ok=True, data=data)
@@ -64,6 +66,8 @@ def _remember(refs: Refs, args: tuple[str, ...], data: dict[str, Any]) -> None:
         refs.remember(snapshot_id, refs.refs | ids, refs.snapshot_args)
     else:
         refs.remember(snapshot_id, ids, ())
+    refs.details.update({row["ref"]: row for row in data.get("rows", [])
+                         if row.get("ref") in refs.refs})
 
 
 async def _error(
@@ -129,6 +133,10 @@ def _row(raw: dict[str, Any], sharing: bool) -> dict[str, Any]:
     ref = raw.get("ref_id") or raw.get("ref")
     if isinstance(ref, str) and REF.fullmatch(ref):
         row["ref"] = ref
+    if isinstance(bounds := raw.get("bounds"), dict):
+        allowed = ("x", "y", "width", "height")
+        if all(type(bounds.get(key)) is int for key in allowed):
+            row["bounds"] = {key: bounds[key] for key in allowed}
     if sharing:
         for field in ("enabled", "checked", "selected"):
             if isinstance(raw.get(field), bool):

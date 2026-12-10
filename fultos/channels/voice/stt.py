@@ -3,23 +3,22 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
 from time import monotonic
 
 import httpx
 from keyring.errors import KeyringError
 
 from fultos.channels.voice.audio_in import to_wav
+from fultos.channels.voice.cloud_asr import PROMPT, Transcript
+from fultos.channels.voice.cloud_asr import transcribe as cloud_transcribe
 from fultos.core.config import ConfigError, ModelEntry, load_models, require_model_key
 from fultos.core.link_settings import SttCfg
 from fultos.core.logger import get_logger
 from fultos.integrations.whisper_local import MODEL, LocalWhisper
 
 log = get_logger("voice")
-PROMPT = ("Hinglish Hindi-English desktop commands. Common names: Notepad, YouTube, "
-          "Edge, Chrome, Telegram. Example: Notepad kholo.")
 _LOCAL_MISSING = "Whisper Small or its cached model files are unavailable."
-_CLOUD_MISSING = "No cloud ASR model with an API key is configured."
+_CLOUD_MISSING = "No eligible cloud ASR route. Run Test in Settings > Models."
 _SETUP_HELP = ("In Settings > Voice, choose Automatic with Whisper Small installed, "
                "or add an ASR model and API key in Settings > Models.")
 
@@ -30,14 +29,6 @@ class SttError(RuntimeError):
         self.code = code
 
 
-@dataclass(frozen=True)
-class Transcript:
-    text: str
-    language: str
-    backend: str
-    model: str = ""
-
-
 class SpeechToText:
     def __init__(self, config: SttCfg, local: LocalWhisper | None = None) -> None:
         self.config = config
@@ -46,15 +37,17 @@ class SpeechToText:
         self.issue = ""
         self.local_ready = False
         self._local_job: asyncio.Task[tuple[str, str]] | None = None
+        self._client: httpx.AsyncClient | None = None
+        self._cloud_backoff: dict[tuple[str, str], float] = {}
 
     async def probe(self) -> str:
         self.local_ready = self.config.provider != "cloud" and await asyncio.to_thread(
             self.local.available,
         )
-        if self.local_ready:
-            self.available, self.issue = "local", ""
-        elif self.config.provider != "local" and await asyncio.to_thread(self._routes):
+        if self.config.provider != "local" and await self._configured_routes():
             self.available, self.issue = "cloud", ""
+        elif self.local_ready:
+            self.available, self.issue = "local", ""
         else:
             self._no_provider(
                 [_LOCAL_MISSING] if self.config.provider == "local" else
@@ -88,10 +81,32 @@ class SpeechToText:
                     continue
         return routes
 
+    async def _configured_routes(self) -> list[tuple[ModelEntry, str]]:
+        routes = await asyncio.to_thread(self._routes)
+        if self.config.provider == "auto":
+            return [(model, key) for model, key in routes if model.probe_ms is not None]
+        return routes
+
+    async def close(self) -> None:
+        if self._client:
+            await self._client.aclose()
+            self._client = None
+
+    def _pool(self) -> httpx.AsyncClient:
+        if self._client is None:
+            self._client = httpx.AsyncClient(follow_redirects=False, limits=httpx.Limits(
+                max_connections=4, max_keepalive_connections=2, keepalive_expiry=45,
+            ))
+        return self._client
+
     async def transcribe(self, pcm: bytes, language: str = "auto") -> Transcript:
         language = self.config.language if language == "auto" else language
         wav = to_wav(pcm)
         reasons: list[str] = []
+        if self.config.provider != "local":
+            if result := await self._cloud(wav, language, reasons):
+                self.available, self.issue = "cloud", ""
+                return result
         if self.config.provider != "cloud":
             if not self.local_ready:
                 reasons.append(_LOCAL_MISSING)
@@ -107,24 +122,32 @@ class SpeechToText:
                 else:
                     self.available, self.issue = "local", ""
                     return Transcript(text.strip(), lang, "local", MODEL)
-        if self.config.provider != "local":
-            routes = await asyncio.to_thread(self._routes)
-            if not routes:
-                reasons.append(_CLOUD_MISSING)
-            for model, key in routes:
-                try:
-                    result = await cloud_transcribe(model, key, wav, language)
-                except (httpx.HTTPError, ValueError) as exc:
-                    failure = (f"HTTP {exc.response.status_code}" if isinstance(
-                        exc, httpx.HTTPStatusError,
-                    ) else type(exc).__name__)
-                    detail = f"Cloud transcription failed ({failure})."
-                    reasons.append(detail)
-                    log.warning(detail)
-                else:
-                    self.available, self.issue = "cloud", ""
-                    return result
         raise self._no_provider(reasons)
+
+    async def _cloud(self, wav: bytes, language: str, reasons: list[str]) -> Transcript | None:
+        routes = await self._configured_routes()
+        if not routes:
+            reasons.append(_CLOUD_MISSING)
+            return None
+        fast_fallback = self.config.provider == "auto" and self.local_ready
+        for model, key in routes:
+            identity = model.base_url, model.model_id
+            if fast_fallback and self._cloud_backoff.get(identity, 0) > monotonic():
+                continue
+            try:
+                async with asyncio.timeout(1 if fast_fallback else 12):
+                    return await cloud_transcribe(model, key, wav, language, client=self._pool())
+            except (httpx.HTTPError, ValueError, TimeoutError) as exc:
+                failure = (f"HTTP {exc.response.status_code}" if isinstance(
+                    exc, httpx.HTTPStatusError,
+                ) else type(exc).__name__)
+                detail = f"Cloud transcription failed ({failure})."
+                reasons.append(detail)
+                log.warning(detail)
+                if fast_fallback:
+                    self._cloud_backoff[identity] = monotonic() + 30
+                    return None
+        return None
 
     def _no_provider(self, reasons: list[str]) -> SttError:
         self.available = "none"
@@ -142,22 +165,3 @@ class SpeechToText:
 def _collect_local_error(job: asyncio.Task[tuple[str, str]]) -> None:
     if not job.cancelled():
         job.exception()
-
-
-async def cloud_transcribe(model: ModelEntry, key: str, wav: bytes, language: str) -> Transcript:
-    data = {"model": model.model_id, "prompt": PROMPT, "response_format": "json"}
-    if language != "auto":
-        data["language"] = language
-    async with httpx.AsyncClient(timeout=min(model.timeout_s, 60), follow_redirects=False) as http:
-        response = await http.post(
-            model.base_url.rstrip("/") + "/audio/transcriptions",
-            headers={"Authorization": f"Bearer {key}"}, data=data,
-            files={"file": ("speech.wav", wav, "audio/wav")},
-        )
-        response.raise_for_status()
-        result = response.json()
-    if not isinstance(result, dict) or not isinstance(result.get("text"), str):
-        raise ValueError("Audio provider returned an invalid response.")
-    lang = result.get("language") or language
-    return Transcript(result["text"].strip(), lang if isinstance(lang, str) else language,
-                      "cloud", model.model_id)

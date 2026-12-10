@@ -11,6 +11,7 @@ from fultos.tools.browser._navigation import open_page
 
 class UrlParams(BaseModel):
     url: str = Field(min_length=1, max_length=4096, description="HTTP or HTTPS URL to open")
+    new_tab: bool = Field(False, strict=True, description="True only for an explicit new-tab ask")
 
 
 class OpenUrl(Tool[UrlParams]):
@@ -22,10 +23,14 @@ class OpenUrl(Tool[UrlParams]):
     async def run(self, args: UrlParams, ctx: ToolContext) -> ToolResult:
         show_intent(ctx)
         try:
-            url = await open_page(ctx, args.url, youtube=is_youtube(args.url))
+            options = {"new_tab": True} if args.new_tab else {}
+            url = await open_page(ctx, args.url, youtube=is_youtube(args.url), **options)
         except Exception as exc:  # noqa: BLE001 — a native navigation error is a tool result
             return ToolResult(ok=False, error=f"Could not open Microsoft Edge: {exc}")
-        return ToolResult(ok=True, data={"browser": "Microsoft Edge", "url": url})
+        return ToolResult(ok=True, data={
+            "browser": "Microsoft Edge", "url": url,
+            "verified_url": ctx.extra.get("verified_edge_url") == url,
+        })
 
 
 TOOL = OpenUrl()

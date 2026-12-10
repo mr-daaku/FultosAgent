@@ -1,5 +1,52 @@
 # CHANGELOG
 
+2026-12-10 W8 — Acknowledge tasks on the pill, retain verified results and
+timings, and keep slow Telegram delivery outside the worker. The 125-run
+replay reduced cutoffs from 99 to 3. Fix Calculator's hosted window identity
+and reacquire a stale control before input. Keep recovery scoped to its
+original action and continue verified dependencies.
+
+2026-12-10 W7 — Prefer measured tool-capable Fast routes for short JSON
+programs. Hedge with a second configured endpoint after 800 ms and cancel the
+loser. Scope no-thinking generation parameters to supported endpoints.
+
+2026-12-10 W6 — Add 67 golden commands and recorded compiler responses.
+Support explicit Google search, new tabs, supervised note saves and window
+close checks. Add owner-only Telegram /bad with local trace export.
+
+2026-12-10 W5 — Warm the registered Start app catalog, reuse existing windows,
+and verify Explorer folder identity and focus. Overlap observation with
+compilation. Enable HTTP/2 connection pooling via the venv's h2 dependency.
+
+2026-12-10 W4 — Index accessibility controls with UIA CacheRequest. Add
+verified button presses, Calculator, selector memory, optional numbered vision
+marks and the desktop action wrappers. Add RapidFuzz and Playwright to the Python
+venv. Isolated Edge CDP verified scrolling and same-profile media selection.
+
+2026-12-10 W3 — Prefer verified cloud speech recognition in Auto, reuse the
+HTTP pool, and fall back to warm local Whisper on timeout. Dispatch alongside
+transcript delivery and endpoint PC audio after 500 ms of silence.
+
+2026-12-10 W2 — Add dependency scheduling, priority intake, stop-all, gated
+volume, and one-use approval cards. Three registered apps verified in 0.79 s
+on the cleanup replay. Mixed Calculator/YouTube still waits on playback.
+
+2026-12-10 W1 — Route explicit compound commands through verified local steps.
+Add a typed program, grounded single-call compiler, verified intent cache,
+Windows event waiting and clarification for uncertain requests. In one
+matched 25-case Telegram-handler round, cutoff failures fell from 19 to 1.
+The replay includes cases that paused for clarification.
+
+2026-12-10 W0 — Trace task stages with a monotonic clock in SQLite and
+`logs/perf.log`. Add the recent `/perf` view and pill tooltip.
+Synchronize the release metadata with the v0.7.0 commit.
+
+## v0.7.0 — 2026-12-10
+
+- Added verified YouTube and Windows compound workflows and faster local transcription.
+- Added multiple provider profiles, verified model discovery and role selection.
+- Added spoken progress, voice preferences, the pill minimize button and API latency grade.
+
 2026-12-09 H4 — Announce gated desktop actions through the PC's speakers.
 Save spoken language and voice preferences and show the selected Windows fallback
 in Settings. Add a provider latency grade and a minimize button that keeps the

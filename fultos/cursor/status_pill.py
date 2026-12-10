@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from html import escape
 
-from PySide6.QtCore import QRectF, QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QFont, QLinearGradient, QMoveEvent, QPainter, QPen, QResizeEvent
+from PySide6.QtCore import QSettings, Qt, QTimer, Signal
+from PySide6.QtGui import QFont, QMoveEvent, QResizeEvent
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QToolButton
 
 from fultos.cursor.pill_host import PillHost
@@ -13,7 +13,13 @@ from fultos.cursor.pill_link import PillLink
 from fultos.cursor.pill_position import DragGrip
 from fultos.link.protocol import Json
 from fultos.ui import theme
-from fultos.ui.pill_widgets import MicIndicator, TranscriptBubble, chip, network_chip
+from fultos.ui.pill_widgets import (
+    MicIndicator,
+    TranscriptBubble,
+    chip,
+    network_chip,
+    paint_status_frame,
+)
 
 _SIZES = {"compact": 800, "normal": 940, "wide": 1020}
 
@@ -35,6 +41,8 @@ class StatusPill(QFrame):
         self.collapsed = self.minimized = False
         self.preferred_width = _SIZES["normal"]
         self._heard_seq: object = None
+        self._attention = QTimer(self, singleShot=True)
+        self._attention.timeout.connect(self.update)
         self.host = PillHost(self)
         self.host.action.connect(self.ui_action)
         self.bubble = TranscriptBubble(self)
@@ -141,6 +149,9 @@ class StatusPill(QFrame):
 
     def set_status(self, values: Json) -> None:
         self.values.update(values)
+        if "ack_seq" in values:
+            self._attention.start(240)
+            self.update()
         self.host.apply(values)
         if isinstance(values.get("link"), dict):
             self.link.set_state(values["link"])
@@ -155,6 +166,7 @@ class StatusPill(QFrame):
         state = str(self.values.get("agent"))
         label, dot = {
             "starting": ("Starting", theme.WARN), "ready": ("Ready", theme.OK),
+            "queued": ("Heard", theme.OK), "error": ("Error", theme.ERROR),
             "running": ("Running", theme.OK), "paused": ("Paused", theme.WARN),
             "stopping": ("Stopping", theme.WARN), "stopped": ("Stopped", theme.WARN),
         }.get(state, ("Offline", theme.ERROR))
@@ -172,7 +184,7 @@ class StatusPill(QFrame):
         self.task.setText(self.task.fontMetrics().elidedText(
             title, Qt.TextElideMode.ElideRight, max(0, self.task.contentsRect().width() - 8),
         ))
-        self.task.setToolTip(escape(title))
+        self.task.setToolTip(escape(title + "\n" + str(self.values.get("timing", ""))).strip())
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
@@ -185,16 +197,4 @@ class StatusPill(QFrame):
             self.bubble.reposition()
 
     def paintEvent(self, _: object) -> None:
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        rect = QRectF(self.rect()).adjusted(2, 2, -2, -3)
-        radius = rect.height() / 2
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(theme.tint(theme.DANGER_GLOW, 38), 3))
-        p.drawRoundedRect(rect.translated(0, 1), radius, radius)
-        glow = QLinearGradient(0, 0, 0, self.height())
-        glow.setColorAt(0.0, theme.tint(theme.SURFACE, 249))
-        glow.setColorAt(1.0, theme.tint(theme.BG_DEEP, 251))
-        p.setBrush(glow)
-        p.setPen(QPen(theme.tint(theme.ACCENT_LIGHT, 124), 1))
-        p.drawRoundedRect(rect, radius, radius)
+        paint_status_frame(self, self._attention.isActive())

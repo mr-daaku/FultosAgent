@@ -17,6 +17,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
+from fultos.core import latency
 from fultos.core.logger import get_logger
 from fultos.tools.base import Tool, ToolContext, ToolResult
 
@@ -136,9 +137,12 @@ class ToolRegistry:
 
         started = time.perf_counter()
         try:
-            result = await asyncio.wait_for(
-                tool.run(params, ctx), timeout=timeout_s or tool.timeout_s
-            )
+            with latency.measure("tool", name):
+                if latency.is_action(name):
+                    latency.mark("first_action")
+                result = await asyncio.wait_for(
+                    tool.run(params, ctx), timeout=timeout_s or tool.timeout_s
+                )
         except TimeoutError:
             error = f"timeout after {timeout_s or tool.timeout_s}s"
             self._audit(name, _dump(params), False, _ms(started), error)

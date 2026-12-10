@@ -38,6 +38,8 @@ user32.SetForegroundWindow.argtypes = [wintypes.HWND]
 user32.SetForegroundWindow.restype = wintypes.BOOL
 user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.ShowWindow.restype = wintypes.BOOL
+user32.IsIconic.argtypes = [wintypes.HWND]
+user32.IsIconic.restype = wintypes.BOOL
 user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
 user32.GetWindowRect.restype = wintypes.BOOL
 user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
@@ -136,7 +138,8 @@ def activate_window(hwnd: int, retries: int = 3, delay: float = 0.15) -> bool:
     """Bring a window to the foreground; Alt-key trick if Windows refuses (15 §3)."""
     for attempt in range(retries):
         try:
-            user32.ShowWindow(hwnd, 9)  # SW_RESTORE (minimized → normal)
+            if user32.IsIconic(hwnd):
+                user32.ShowWindow(hwnd, 9)
         except Exception:  # noqa: BLE001
             pass
         user32.SetForegroundWindow(hwnd)

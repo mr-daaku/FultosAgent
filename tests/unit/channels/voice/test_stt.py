@@ -11,18 +11,50 @@ from fultos.core.link_settings import SttCfg
 from fultos.integrations.whisper_commands import decode_command
 
 
-async def test_auto_falls_back_to_configured_cloud(monkeypatch) -> None:
+def _measured() -> SimpleNamespace:
+    return SimpleNamespace(probe_ms=345.1, base_url="https://test.invalid/v1", model_id="tested")
+
+
+async def test_auto_prioritizes_verified_cloud_and_reuses_pool(monkeypatch) -> None:
     local = Mock()
     local.available.return_value = True
-    local.transcribe.side_effect = RuntimeError()
     engine = stt.SpeechToText(SttCfg(), local)
-    monkeypatch.setattr(engine, "_routes", lambda: [(Mock(), "test-value")])
+    monkeypatch.setattr(engine, "_routes", lambda: [(_measured(), "test-value")])
     cloud = AsyncMock(return_value=stt.Transcript("Open Notepad", "en", "cloud"))
     monkeypatch.setattr(stt, "cloud_transcribe", cloud)
-    assert await engine.probe() == "local"
-    result = await engine.transcribe(b"\x01\x00", "en")
-    assert result.backend == "cloud"
-    assert cloud.await_args.args[2].startswith(b"RIFF")
+    try:
+        assert await engine.probe() == "cloud"
+        result = await engine.transcribe(b"\x01\x00", "en")
+        assert result.backend == "cloud"
+        assert cloud.await_args.args[2].startswith(b"RIFF")
+        first = cloud.await_args.kwargs["client"]
+        await engine.transcribe(b"\x01\x00", "en")
+        assert cloud.await_args.kwargs["client"] is first
+        local.transcribe.assert_not_called()
+    finally:
+        await engine.close()
+
+
+async def test_auto_uses_local_when_cloud_unverified_or_failing(monkeypatch) -> None:
+    local = Mock()
+    local.available.return_value = True
+    local.transcribe.return_value = ("notepad kholo", "hi")
+    engine = stt.SpeechToText(SttCfg(), local)
+    entry = _measured()
+    entry.probe_ms = None
+    monkeypatch.setattr(engine, "_routes", lambda: [(entry, "test-value")])
+    cloud = AsyncMock(side_effect=TimeoutError())
+    monkeypatch.setattr(stt, "cloud_transcribe", cloud)
+    try:
+        assert await engine.probe() == "local"
+        assert (await engine.transcribe(b"\x01\x00")).backend == "local"
+        cloud.assert_not_called()
+        entry.probe_ms = 345.1
+        assert (await engine.transcribe(b"\x01\x00")).backend == "local"
+        assert (await engine.transcribe(b"\x01\x00")).backend == "local"
+        cloud.assert_awaited_once()
+    finally:
+        await engine.close()
 
 
 async def test_local_mode_never_sends_audio_to_cloud(monkeypatch) -> None:
@@ -41,13 +73,13 @@ async def test_all_providers_fail_with_safe_setup_guidance(monkeypatch) -> None:
     local.available.return_value = True
     local.transcribe.side_effect = RuntimeError("private-provider-detail")
     engine = stt.SpeechToText(SttCfg(), local)
-    monkeypatch.setattr(engine, "_routes", lambda: [(Mock(), "test-value")])
+    monkeypatch.setattr(engine, "_routes", lambda: [(_measured(), "test-value")])
     request = httpx.Request("POST", "https://api.example.com/audio/transcriptions")
     response = httpx.Response(401, request=request)
     cloud = AsyncMock(side_effect=httpx.HTTPStatusError("private", request=request,
                                                       response=response))
     monkeypatch.setattr(stt, "cloud_transcribe", cloud)
-    assert await engine.probe() == "local"
+    assert await engine.probe() == "cloud"
     with pytest.raises(stt.SttError) as caught:
         await engine.transcribe(b"\x01\x00")
     assert caught.value.code == "NO_PROVIDER"
@@ -55,6 +87,7 @@ async def test_all_providers_fail_with_safe_setup_guidance(monkeypatch) -> None:
     assert "RuntimeError" in engine.issue and "HTTP 401" in engine.issue
     assert "Settings > Models" in engine.issue
     assert "private" not in engine.issue
+    await engine.close()
 
 
 async def test_cancelled_wait_keeps_only_one_native_inference() -> None:

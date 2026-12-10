@@ -1,6 +1,6 @@
 [project]
 name = "fultosagent"
-version = "0.4.0"
+version = "0.7.0"
 description = "FultosAgent - personal Windows background AI agent (Telegram control, overlay cursor, PC automation)"
 readme = "README.md"
 requires-python = ">=3.11"

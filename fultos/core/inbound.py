@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from fultos.channels.base import InboundMessage
+from fultos.core.latency import Latency
 from fultos.security.secrets import redact
 
 if TYPE_CHECKING:
@@ -16,6 +17,11 @@ async def submit_inbound(manager: TaskManager, message: InboundMessage) -> str:
     channel = message.channel
     if message.is_voice and channel not in {"link", "pc_voice"}:
         channel = "voice"
+    if message.received_ns is not None:
+        return await manager.submit(
+            redact(message.text), channel=channel, user_ref=redact(message.user_ref),
+            timing=Latency(message.received_ns, message.stt_end_ns, message.stt_backend),
+        )
     return await manager.submit(
         redact(message.text), channel=channel, user_ref=redact(message.user_ref),
     )

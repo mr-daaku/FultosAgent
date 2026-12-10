@@ -174,11 +174,17 @@ def open_windows(target: str) -> list[tuple[int, str]]:
             matched = process in programs
             if name == "settings" and process == "applicationframehost.exe":
                 matched = title.casefold() in {"settings", "windows settings", "सेटिंग्स"}
+            if name == "calculator" and process == "applicationframehost.exe":
+                children: list[int] = []
+                win32gui.EnumChildWindows(hwnd, lambda child, rows: rows.append(child), children)
+                matched = any(_process_name(child) in programs for child in children)
         else:
             matched = bool(identity and process and
                            re.sub(r"[^a-z0-9]", "", process.removesuffix(".exe")) == identity)
         if matched:
-            matches.append((hwnd, title))
+            root = win_state.top_level(hwnd) if name == "calculator" else hwnd
+            if all(existing[0] != root for existing in matches):
+                matches.append((root, win_api.window_title(root) or title))
     return sorted(matches, key=lambda window: window[0] != foreground)
 
 

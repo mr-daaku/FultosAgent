@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from contextvars import ContextVar
 
 from fultos.brain.model_router import ModelRouter
 from fultos.core.config import ConfigError, ModelEntry
@@ -29,7 +30,15 @@ class LLMClient:
         self._config_path = paths.MODELS_FILE if router is None else None
         self._revision = self._config_path.stat().st_mtime_ns if self._config_path else None
         self._clients: dict[str, CompatClient] = {}
-        self.usage = Usage()  # cumulative for the current task (04 §1 tokens_in/out)
+        self._usage: ContextVar[Usage | None] = ContextVar("model_usage", default=None)
+
+    @property
+    def usage(self) -> Usage:
+        usage = self._usage.get()
+        if usage is None:
+            usage = Usage()
+            self._usage.set(usage)
+        return usage
 
     async def begin_task(self) -> None:
         self.reset_usage()
@@ -44,7 +53,6 @@ class LLMClient:
             log.warning(f"Could not reload model settings: {exc}")
             return
         self.router, self._revision = router, revision
-        await self.close()
 
     async def close(self) -> None:
         clients, self._clients = self._clients, {}
@@ -53,7 +61,7 @@ class LLMClient:
         )
 
     def client_for(self, entry: ModelEntry) -> CompatClient:
-        key = f"{entry.name}:{entry.model_id}"
+        key = entry.model_dump_json()
         if key not in self._clients:
             self._clients[key] = CompatClient(entry)  # may raise ConfigError: missing key
         return self._clients[key]
@@ -104,7 +112,7 @@ class LLMClient:
                 async with asyncio.timeout(allowance):
                     reply = await self.client_for(entry).chat(
                         messages, tools, on_delta=on_delta, temperature=temperature,
-                        json_mode=json_mode,
+                        json_mode=json_mode, thinking=False if entry.task == "fast" else None,
                     )
             except Exception as exc:  # noqa: BLE001 — fail over, then report all errors
                 errors.append(redact(f"{entry.name}: {type(exc).__name__}: {exc}"))
@@ -122,11 +130,11 @@ class LLMClient:
             f"chat ok model={entry.name} step={step} "
             f"in={reply.usage.tokens_in} out={reply.usage.tokens_out} "
             f"ms={reply.latency_ms:.0f} tools={len(reply.tool_calls)} "
-            f"finish={reply.finish_reason}"
+            f"finish={reply.finish_reason} reasoning_tokens={reply.reasoning_tokens}"
         )
 
     def reset_usage(self) -> Usage:
         """Start-of-task counter reset; returns the previous totals."""
         previous = Usage(self.usage.tokens_in, self.usage.tokens_out)
-        self.usage = Usage()
+        self._usage.set(Usage())
         return previous

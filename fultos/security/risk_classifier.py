@@ -119,6 +119,15 @@ def classify(
 ) -> Risk:
     """Raise the tool's base risk based on args (11 §4 step 2). Never lowers it."""
     active = perms if perms is not None else load()
+    if tool_name in {"desktop.click", "desktop.act", "desktop.set_value"} and (
+        args.get("headed") is True or args.get("confirmed_sensitive") is True
+    ):
+        return max(base, Risk.HIGH)
+    if tool_name == "windows.press_control":
+        from fultos.drivers.ui.matching import sensitive
+
+        if sensitive(str(args.get("name", ""))):
+            return max(base, Risk.HIGH)
     if tool_name in SHELL_TOOLS:
         command = extract_command(args)
         if command:

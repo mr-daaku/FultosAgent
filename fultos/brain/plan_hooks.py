@@ -9,11 +9,24 @@ from fultos.brain import planner
 from fultos.brain.task_state import StepStatus, TaskState
 from fultos.core.logger import get_logger
 from fultos.core.settings_types import PlanCfg
+from fultos.integrations.openai_compat import ToolCall
 from fultos.security.secrets import redact
 from fultos.tools.base import ToolContext, ToolResult
 
 log = get_logger("brain")
 _REPORT = re.compile(r"^(?:report|summari[sz]e|return)\b.+\b(?:from|verified|both|prior)\b", re.I)
+_RECOVERY_READS = {"windows.list_windows", "windows.ui_tree", "desktop.snapshot", "desktop.find",
+                   "desktop.get", "meta.done", "meta.plan_update", "meta.wait"}
+
+
+def allowed_recovery(ctx: ToolContext, call: ToolCall) -> bool:
+    scope = ctx.extra.get("recovery_call")
+    return not scope or scope == (call.name, call.arguments) or call.name in _RECOVERY_READS
+
+
+def outstanding_checks(ctx: ToolContext) -> bool:
+    state = ctx.extra.get("task_state")
+    return bool(state and state.current())
 
 
 async def finish_report(

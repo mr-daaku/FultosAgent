@@ -1,5 +1,8 @@
 # 03 — ARCHITECTURE
 
+The optional compiled execution path and UI resource model are specified in
+[19_FAST_PATH_AND_GROUNDING.md](19_FAST_PATH_AND_GROUNDING.md).
+
 ## 1. Tech stack (final decision)
 | Layer | Choice | Why |
 |---|---|---|

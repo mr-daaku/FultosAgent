@@ -41,7 +41,7 @@ async def test_connect_applies_both_migrations(db: Database) -> None:
     names = {r["name"] for r in rows}
     assert EXPECTED_TABLES <= names, f"missing tables: {EXPECTED_TABLES - names}"
     versions = await db.fetchall("SELECT version FROM schema_version ORDER BY version")
-    assert [v["version"] for v in versions] == [1, 2]
+    assert [v["version"] for v in versions] == [1, 2, 3, 4]
 
 
 async def test_pragmas(db: Database) -> None:
@@ -55,7 +55,7 @@ async def test_migrations_are_idempotent(tmp_path: Path) -> None:
     await database.connect()
     assert await database.migrate() == []  # nothing pending on second run
     versions = await database.fetchall("SELECT version FROM schema_version")
-    assert {row["version"] for row in versions} == {1, 2}
+    assert {row["version"] for row in versions} == {1, 2, 3, 4}
     await database.close()
 
 

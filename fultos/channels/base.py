@@ -32,6 +32,9 @@ class InboundMessage(BaseModel):
     attachments: list[Attachment] = Field(default_factory=list)
     message_ref: str | None = None
     is_voice: bool = False
+    received_ns: int | None = None
+    stt_end_ns: int | None = None
+    stt_backend: str = ""
 
 
 class ConfirmRequest(BaseModel):

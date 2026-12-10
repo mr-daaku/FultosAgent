@@ -1,7 +1,4 @@
-"""integrations/openai_compat.py — the ONLY file importing the `openai` SDK (13 §1).
-
-Supports retries, streaming, usage and ReAct JSON for models without native tools.
-"""
+"""OpenAI SDK adapter with retries, streaming, usage and ReAct JSON (13 §1)."""
 
 from __future__ import annotations
 
@@ -13,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+import httpx
 from openai import (
     APIConnectionError,
     APIStatusError,
@@ -21,9 +19,13 @@ from openai import (
     RateLimitError,
 )
 
+from fultos.core import latency
 from fultos.core.config import ModelEntry, require_model_key
 from fultos.core.logger import get_logger
+from fultos.integrations.fast_options import neutral_reasoning
 from fultos.integrations.tool_calls import ToolCall
+from fultos.integrations.tool_calls import encode_messages as _encode_messages
+from fultos.integrations.tool_calls import encode_tools as _encode_tools
 from fultos.integrations.tool_calls import finish_reply as _finish
 
 log = get_logger("brain")
@@ -46,6 +48,7 @@ class ChatReply:
     finish_reason: str = ""
     model: str = ""
     latency_ms: float = 0.0
+    reasoning_tokens: int | None = None
     route: str = ""
 
 
@@ -54,9 +57,12 @@ class CompatClient:
 
     def __init__(self, entry: ModelEntry) -> None:
         self.entry = entry
+        key = require_model_key(entry)
         self._client = AsyncOpenAI(
             base_url=entry.base_url, timeout=entry.timeout_s, max_retries=0,
-            api_key=require_model_key(entry))
+            api_key=key, http_client=httpx.AsyncClient(http2=True, follow_redirects=False,
+                limits=httpx.Limits(max_connections=8, max_keepalive_connections=4,
+                                    keepalive_expiry=60)))
 
     async def close(self) -> None:
         await self._client.close()
@@ -64,7 +70,9 @@ class CompatClient:
     async def chat(self, messages: list[dict[str, Any]],
                    tools: list[dict[str, Any]] | None = None, *,
                    on_delta: Callable[[str], None] | None = None,
-                   temperature: float | None = None, json_mode: bool = False) -> ChatReply:
+                   temperature: float | None = None, json_mode: bool = False,
+                   single: bool = False, max_output: int | None = None,
+                   thinking: bool | None = None) -> ChatReply:
         """One completion with retry/backoff; `on_delta` switches to streaming."""
         modern_openai = (
             self.entry.base_url.rstrip("/") == "https://api.openai.com/v1"
@@ -80,8 +88,12 @@ class CompatClient:
                                    **self.entry.extra_body}
         if temperature is not None and not modern_openai:
             payload["temperature"] = temperature
+        if max_output is not None:
+            payload["max_completion_tokens" if modern_openai else "max_tokens"] = max_output
         if json_mode:
             payload.setdefault("response_format", {"type": "json_object"})
+        if thinking is False and (extra := neutral_reasoning(self.entry)):
+            payload["extra_body"] = {**(payload.get("extra_body") or {}), **extra}
         payload["messages"] = _encode_messages(payload["messages"])
         tools = _encode_tools(tools)
         if tools and self.entry.supports_tools:
@@ -90,20 +102,24 @@ class CompatClient:
             payload["messages"] = _react_messages(payload["messages"], tools)
 
         last_error: Exception | None = None
-        for attempt in range(RETRIES + 1):
+        retries = 0 if single else RETRIES
+        for attempt in range(retries + 1):
             try:
-                return await self._call(payload, on_delta, tools)
+                with latency.measure("llm", self.entry.task):
+                    return await self._call(payload, on_delta, tools)
             except RETRYABLE as exc:
                 last_error = exc
             except APIStatusError as exc:
-                if json_mode and exc.status_code in (400, 422) and "response_format" in str(exc):
+                if not single and json_mode and exc.status_code in (400, 422) and (
+                    "response_format" in str(exc)
+                ):
                     payload.pop("response_format", None)
                     json_mode = False
                     continue
                 if exc.status_code < 500 and exc.status_code != 429:
                     raise  # 4xx (except 429) = our fault; retrying cannot help
                 last_error = exc
-            if attempt < RETRIES:
+            if attempt < retries:
                 delay = _backoff(attempt)
                 log.warning(f"{self.entry.name}: attempt {attempt + 1} failed "
                             f"({type(last_error).__name__}) — retry in {delay:.1f}s")
@@ -123,7 +139,11 @@ class CompatClient:
                              usage=Usage(getattr(u, "prompt_tokens", 0) or 0,
                                          getattr(u, "completion_tokens", 0) or 0),
                              finish_reason=choice.finish_reason or "", model=response.model,
-                             latency_ms=(time.perf_counter() - started) * 1000)
+                             latency_ms=(time.perf_counter() - started) * 1000,
+                             reasoning_tokens=getattr(
+                                 getattr(u, "completion_tokens_details", None),
+                                 "reasoning_tokens", None,
+                             ))
         # streaming: forward text deltas, accumulate, rebuild the reply at the end
         text_parts: list[str] = []
         raw_calls: list[Any] = []
@@ -152,39 +172,6 @@ def _backoff(attempt: int) -> float:
     """Jittered exponential backoff, capped at 8 s (13 §1); split out so tests pin it."""
     return min(2**attempt + random.uniform(0, 1), 8.0)
 
-
-def _wire(name: str) -> str:
-    return name.replace(".", "__")
-
-
-def _encode_tools(tools: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
-    if not tools:
-        return tools
-    out = []
-    for t in tools:
-        fn = dict(t.get("function", {}))
-        if isinstance(fn.get("name"), str):
-            fn["name"] = _wire(fn["name"])
-        out.append({**t, "function": fn})
-    return out
-
-def _encode_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    out = []
-    for m in messages:
-        m = dict(m)
-        if isinstance(m.get("name"), str):
-            m["name"] = _wire(m["name"])
-        if isinstance(m.get("tool_calls"), list):
-            calls = []
-            for c in m["tool_calls"]:
-                if isinstance(c, dict) and isinstance(c.get("function"), dict):
-                    fn = dict(c["function"])
-                    fn["name"] = _wire(str(fn.get("name", "")))
-                    c = {**c, "function": fn}
-                calls.append(c)
-            m["tool_calls"] = calls
-        out.append(m)
-    return out
 
 def _react_messages(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> list:
     """Describe tools in-prompt for supports_tools=false models (13 §1)."""

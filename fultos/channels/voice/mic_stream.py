@@ -5,11 +5,12 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
+from time import perf_counter_ns
 from uuid import uuid4
 
 from fultos.channels.voice import mic_pc
 from fultos.channels.voice.audio_in import Utterance
-from fultos.channels.voice.vad import rms
+from fultos.channels.voice.vad import EnergyVAD, rms
 
 
 class MicStream:
@@ -19,34 +20,42 @@ class MicStream:
         self.task: asyncio.Task[None] | None = None
         self.done = asyncio.Event()
         self.discard = False
+        self.released_ns: int | None = None
 
-    def start(self, device: str, lang: str, *, test: bool = False) -> None:
+    def start(self, device: str, lang: str, *, test: bool = False,
+              endpoint_ms: int = 500) -> None:
         if self.task and not self.task.done():
             return
         self.done.clear()
         self.discard = test
-        self.task = asyncio.create_task(self._record(device, lang, 4 if test else 60))
+        self.released_ns = None
+        self.task = asyncio.create_task(
+            self._record(device, lang, 4 if test else 60, 0 if test else endpoint_ms),
+        )
 
     async def stop(self, *, discard: bool = False) -> None:
         self.discard |= discard
+        self.released_ns = perf_counter_ns()
         self.done.set()
         if self.task:
             await asyncio.gather(self.task, return_exceptions=True)
 
-    async def _record(self, device: str, lang: str, seconds: int) -> None:
+    async def _record(self, device: str, lang: str, seconds: int, endpoint_ms: int) -> None:
         loop = asyncio.get_running_loop()
-        queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=8)
+        queue: asyncio.Queue[tuple[bytes, int]] = asyncio.Queue(maxsize=8)
         stream = None
-        audio = Utterance(uuid4().hex, "hold", lang)
+        audio = Utterance(uuid4().hex, "auto" if endpoint_ms else "hold", lang,
+                          vad=EnergyVAD(hangover=endpoint_ms / 1000))
+        last_speech = None
 
-        def offer(data: bytes) -> None:
+        def offer(data: bytes, when: int) -> None:
             if not self.done.is_set():
                 with suppress(asyncio.QueueFull):
-                    queue.put_nowait(data)
+                    queue.put_nowait((data, when))
 
         def receive(data: bytes) -> None:
             with suppress(RuntimeError):
-                loop.call_soon_threadsafe(offer, data)
+                loop.call_soon_threadsafe(offer, data, perf_counter_ns())
 
         try:
             stream = await asyncio.to_thread(mic_pc.open_input, device, receive)
@@ -54,21 +63,30 @@ class MicStream:
             async with asyncio.timeout(seconds):
                 while not self.done.is_set():
                     try:
-                        pcm = await asyncio.wait_for(queue.get(), 0.12)
+                        pcm, when = await asyncio.wait_for(queue.get(), 0.12)
                     except TimeoutError:
                         continue
-                    audio.append(pcm)
-                    await self.meter("listening", min(100, round(rms(pcm) / 35)))
+                    energy = rms(pcm)
+                    if energy >= audio.vad.threshold:
+                        last_speech = when
+                    if audio.append(pcm):
+                        audio.end_ns = last_speech
+                        break
+                    await self.meter("listening", min(100, round(energy / 35)))
         except TimeoutError:
             pass
         except Exception:  # noqa: BLE001 — input changes are non-fatal
             self.discard = True
             await self.meter("mic unavailable", 0)
         finally:
+            audio.end_ns = audio.end_ns or self.released_ns or perf_counter_ns()
+            audio.finish()
             self.done.set()
-            if stream:
-                with suppress(Exception):
-                    await asyncio.to_thread(stream.close)
-        if not self.discard and audio.accepted():
-            await self.finished(audio)
-        await self.meter("idle", 0)
+            try:
+                await self.meter("idle", 0)
+                if not self.discard and audio.accepted():
+                    await self.finished(audio)
+            finally:
+                if stream:
+                    with suppress(Exception):
+                        await asyncio.to_thread(stream.close)

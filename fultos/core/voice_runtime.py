@@ -73,6 +73,7 @@ class VoiceRuntime:
             self._speech.cancel()
         await asyncio.gather(*self._tasks, *([self._speech] if self._speech else []),
                              return_exceptions=True)
+        await self.bridge.stt.close()
 
     def local_event(self, event: Json) -> None:
         if not self._closed:
@@ -87,7 +88,8 @@ class VoiceRuntime:
                 await self.probe()
             if self.bridge.pc_mic and not self._closed:
                 self.stream.start(self.config.mic_device, self.config.stt.language,
-                                  test=action == "voice.test")
+                                  test=action == "voice.test",
+                                  endpoint_ms=self.config.mic_endpoint_ms)
         elif action == "voice.release":
             await self.stream.stop()
         elif action == "voice.playback":
@@ -106,8 +108,8 @@ class VoiceRuntime:
         await settings_repo.set(self.db, PREFERENCES, config.model_dump())
         self.config, self.bridge.stt.config = config, config.stt
         self.speaker.config = config.tts
-        if (before.stt, before.mic_device, before.mic_enabled) != (
-            config.stt, config.mic_device, config.mic_enabled,
+        if (before.stt, before.mic_device, before.mic_enabled, before.mic_endpoint_ms) != (
+            config.stt, config.mic_device, config.mic_enabled, config.mic_endpoint_ms,
         ):
             await self.stream.stop(discard=True)
             await self._probe_stt()
@@ -136,5 +138,5 @@ class VoiceRuntime:
     async def _heard(self, audio: Utterance) -> None:
         if not self._closed and (self._speech is None or self._speech.done()):
             self._speech = asyncio.create_task(
-                self.bridge.transcribe(audio, self.bridge.session, "pc"),
+                self.bridge.transcribe(audio, self.bridge.session, "pc", audio.end_ns),
             )

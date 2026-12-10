@@ -17,6 +17,7 @@ class Utterance:
     lang: str
     pcm: bytearray = field(default_factory=bytearray, repr=False)
     vad: EnergyVAD = field(default_factory=EnergyVAD)
+    end_ns: int | None = field(default=None, init=False)
     chunks: int = field(default=0, init=False)
     received_bytes: int = field(default=0, init=False)
     first_sizes: list[int] = field(default_factory=list, init=False)

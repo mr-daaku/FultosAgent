@@ -31,16 +31,31 @@ class RecoverCfg(BaseModel):
     ask_after_failures: int = Field(3, ge=1)
 
 
+class FastPathCfg(BaseModel):
+    enabled: bool = False
+    cache: bool = True
+    compiler: bool = True
+    events: bool = True
+    parallel: bool = False
+    grounding: bool = False
+    edge_cdp: bool = False
+    launch_index: bool = True
+    hedge_ms: int = Field(800, ge=0, le=2000)
+    confidence: float = Field(.70, ge=.70, le=1)
+    timeout_s: float = Field(2.3, ge=.2, le=10)
+
+
 class AgentCfg(BaseModel):
     max_steps: int = Field(15, ge=1)
     max_task_seconds: int = 600
-    max_parallel_tasks: int = 1
+    max_parallel_tasks: int = Field(3, ge=1, le=3)
     progress_mode: Literal["off", "key_steps", "every_step", "plan"] = "plan"
     quiet_hours: str = ""
     plan: PlanCfg = Field(default_factory=PlanCfg)
     orient: OrientCfg = Field(default_factory=OrientCfg)
     verify: VerifyCfg = Field(default_factory=VerifyCfg)
     recover: RecoverCfg = Field(default_factory=RecoverCfg)
+    fast_path: FastPathCfg = Field(default_factory=FastPathCfg)
 
 
 class DesktopCfg(BaseModel):

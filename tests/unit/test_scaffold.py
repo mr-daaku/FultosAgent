@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
+import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -51,6 +53,18 @@ def test_version_constants() -> None:
 
     assert fultos.__version__
     assert fultos.API_VERSION
+
+
+def test_release_metadata_agrees() -> None:
+    from fultos import __version__
+
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    changes = (ROOT / "docs/CHANGELOG.md").read_text(encoding="utf-8")
+    status = re.search(r"^## Status\s+v(\d+\.\d+\.\d+)\b", readme, re.M)
+    release = re.search(r"^## v(\d+\.\d+\.\d+)\b", changes, re.M)
+    assert status and release
+    assert project["project"]["version"] == status[1] == release[1] == __version__
 
 
 def test_required_files_exist() -> None:

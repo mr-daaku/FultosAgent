@@ -2,6 +2,8 @@
 
 Problem seen in live runs (v0.2.2): the agent doesn't know HOW to do a multi-step task, loses track of where it is, asks the owner for permission on obvious steps ("Start Menu khol dun?"), and claims progress it didn't verify. Causes: no plan, no persistent task state, no automatic orientation, thin system prompt, tiny `fast` model doing both planning and acting.
 This doc extends `06_AGENT.md` (§2 loop, §4 routing, §6 memory, §8 verification). Where they differ, THIS doc wins.
+The routing and grounding additions for the optional fast path are in
+[19_FAST_PATH_AND_GROUNDING.md](19_FAST_PATH_AND_GROUNDING.md).
 
 ## 1. Design in one picture
 ```

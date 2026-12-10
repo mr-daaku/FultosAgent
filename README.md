@@ -88,5 +88,5 @@ For Android client maintenance, see the [AI Studio prompt](docs/MIC_APP_UPDATE_P
 `fultos/tools/<category>/<feature>.py` — capabilities • `fultos/brain/` — agent loop & prompts • `fultos/security/` — gate, risk, audit • `fultos/drivers/` — OS access • `fultos/cursor/` — overlay • `fultos/channels/` — Telegram/voice • `fultos/api/` — FastAPI • `fultos/storage/` — SQLite • `tests/` • `docs/`
 
 ## Status
-v0.4.0 adds verified YouTube playback and Edge scrolling, plus a movable
-status pill with a Stop button. Follow the remaining tasks in `docs/09_PROJECT_IMPLEMENTATION.md`.
+v0.7.0 includes LAN phone voice, pairing QR, verified desktop workflows, multi-provider
+model testing and the movable status pill. The roadmap is in `docs/09_PROJECT_IMPLEMENTATION.md`.

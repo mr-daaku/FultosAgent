@@ -26,6 +26,41 @@ class ToolCall:
     arguments: dict[str, Any]
 
 
+def _wire(name: str) -> str:
+    return name.replace(".", "__")
+
+
+def encode_tools(tools: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+    if not tools:
+        return tools
+    encoded = []
+    for tool in tools:
+        function = dict(tool.get("function", {}))
+        if isinstance(function.get("name"), str):
+            function["name"] = _wire(function["name"])
+        encoded.append({**tool, "function": function})
+    return encoded
+
+
+def encode_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    encoded = []
+    for message in messages:
+        message = dict(message)
+        if isinstance(message.get("name"), str):
+            message["name"] = _wire(message["name"])
+        if isinstance(message.get("tool_calls"), list):
+            calls = []
+            for call in message["tool_calls"]:
+                if isinstance(call, dict) and isinstance(call.get("function"), dict):
+                    function = dict(call["function"])
+                    function["name"] = _wire(str(function.get("name", "")))
+                    call = {**call, "function": function}
+                calls.append(call)
+            message["tool_calls"] = calls
+        encoded.append(message)
+    return encoded
+
+
 def finish_reply(
     content: str | None,
     raw_calls: Any,

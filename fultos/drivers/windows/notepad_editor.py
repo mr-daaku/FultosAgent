@@ -6,6 +6,7 @@ from collections.abc import Callable
 from time import monotonic, sleep
 from typing import TypeVar
 
+from fultos.core import latency
 from fultos.core.logger import get_logger
 from fultos.drivers.input import selector, user_activity
 from fultos.drivers.input.base import InputError
@@ -77,7 +78,9 @@ def write(text: str, mode: str, pause: bool) -> tuple[int, str]:
 
     existing = window()
     if existing is None:
-        if not builtin_apps.launch("Notepad") or (existing := wait_for(window, 4)) is None:
+        with latency.measure("app_load", "Notepad"):
+            existing = wait_for(window, 4) if builtin_apps.launch("Notepad") else None
+        if existing is None:
             raise OSError("Could not open and identify Notepad.")
     hwnd, title = existing
     if pause and mode in {"auto", "real"}:

@@ -47,3 +47,4 @@ class VoiceCfg(BaseModel):
     tts: TtsCfg = Field(default_factory=TtsCfg)
     mic_enabled: bool = True
     mic_device: str = ""
+    mic_endpoint_ms: int = Field(500, ge=0, le=2000)

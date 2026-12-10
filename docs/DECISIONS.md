@@ -199,3 +199,10 @@ when a role is Automatic. Keep credentials scoped to their tested endpoints.
 Measure pill connection quality with an unauthenticated probe to the Fast API.
 Use installed Windows voices for speech. A missing Hindi voice falls back to
 Hinglish announcements.
+
+2026-12-10 W4 — Keep Playwright opt-in so existing Edge tabs stay in use by
+default. Agent Desktop 1.4.0 exposes CLI envelope v2.7 with individual action
+subcommands. Its status reports accessibility granted and state-root privacy
+PERM_DENIED because the DACL includes an untrusted principal. A fresh temporary
+state directory inherited the same restriction. Keep native UIA active. The
+installed CLI could not provide a snapshot to confirm a bounds field.

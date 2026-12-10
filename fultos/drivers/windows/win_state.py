@@ -71,6 +71,12 @@ def window_pid(hwnd: int) -> int:
     return int(pid.value)
 
 
+def top_level(hwnd: int) -> int:
+    from win32gui import GetAncestor
+
+    return int(GetAncestor(hwnd, 2) or hwnd)
+
+
 def windows_for_pid(pid: int) -> list[int]:
     """Visible top-level windows owned by `pid` — for `windows.close_app`."""
     found: list[int] = []

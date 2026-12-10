@@ -19,6 +19,7 @@ from typing import Any, Literal
 
 from fultos.core.logger import get_logger
 from fultos.security import audit, permissions, risk_classifier
+from fultos.security.confirmation import Permit
 from fultos.security.permissions import Permissions
 from fultos.storage.db import Database
 from fultos.tools.base import Risk
@@ -74,6 +75,8 @@ async def check(
     registry: Any = None,          # tools.registry.ToolRegistry (security → tools, 03 §3)
     mode: str = "normal",
     perms: Permissions | None = None,
+    preview: bool = False,
+    permit: Permit | None = None,
 ) -> Decision:
     """Run the 7 gate steps and audit the outcome (11 §4). Never raises past step 6."""
     active = perms if perms is not None else permissions.load()
@@ -100,13 +103,25 @@ async def check(
 
     # 2b. args can RAISE the base risk (11 §4 step 2)
     risk = risk_classifier.classify(tool_name, args, base, active)
-    if actor in LOW_TRUST_ACTORS and risk >= Risk.HIGH:
+    needs_approval = tool_name in active.require_confirm or risk >= MODE_THRESHOLD.get(
+        mode, Risk.HIGH,
+    )
+    needs_approval = needs_approval or (permit is not None and risk >= Risk.HIGH)
+    low_trust = actor in LOW_TRUST_ACTORS and risk >= Risk.HIGH
+    if (low_trust or needs_approval) and permit and permit.take(
+        task_id, tool_name, args, int(risk),
+    ):
+        return await _decide("allow", "owner approved this action", risk, tool_name, db, actor,
+                             task_id, args, token=uuid.uuid4().hex)
+    if preview and (low_trust or needs_approval or risk >= Risk.HIGH):
+        return await _decide("confirm", "owner approval required", risk, tool_name, db, actor,
+                             task_id, args)
+    if low_trust:
         return await _decide("deny", "HIGH or CRITICAL requires Telegram or desktop approval",
                              risk, tool_name, db, actor, task_id, args)
 
     # 4. compare risk vs security.mode (11 §3)
-    threshold = MODE_THRESHOLD.get(mode, Risk.HIGH)
-    if tool_name in active.require_confirm or risk >= threshold:
+    if needs_approval:
         # 5. STUB (09 T1.2): no confirmation flow yet → auto-deny, say why
         return await _decide(
             "deny", f"confirm required (stub auto-deny until T1.10) — risk={int(risk)}",
@@ -145,6 +160,8 @@ async def _decide(
     token: str | None = None,
 ) -> Decision:
     """Step 6: every decision lands in audit_log (allowed SAFE calls compact)."""
+    if tool == "desktop.set_value" and "text" in args:
+        args = {**args, "text": "[private]"}
     detail = None if action == "allow" else {"reason": reason, "args": args}
     await audit.record(
         db, actor=actor, action=f"gate.{action}", target=tool,

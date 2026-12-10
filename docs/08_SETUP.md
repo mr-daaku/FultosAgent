@@ -212,3 +212,12 @@ source in Voice. `requirements-voice.txt` lists optional local audio dependencie
 requirements is used to check QR decoding in tests.
 Phone capture and cloud STT work when Windows has no recording device. See
 `PHONE_TEST.md` for the mock and real phone check sequence.
+
+Automatic speech recognition tries a verified cloud route and keeps local
+Whisper warm. Select Local to keep audio on the PC. `voice.mic_endpoint_ms`
+defaults to 500 ms of silence; set it to 0 for release-only recording.
+
+Grounded controls use Windows UI Automation and RapidFuzz. Optional Playwright
+uses the installed Edge executable when \`agent.fast_path.edge_cdp\` is true.
+It uses \`data/browser_profile\` and an ephemeral loopback DevTools port.
+The existing Edge profile continues to work with the default setting.

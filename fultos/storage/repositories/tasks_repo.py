@@ -42,11 +42,22 @@ async def list_tasks(
     )
 
 
-async def mark_started(db: Database, task_id: str, model_used: str | None = None) -> None:
-    await db.execute(
-        "UPDATE tasks SET status = 'running', started_at = ?, model_used = ? WHERE id = ?",
+async def mark_started(db: Database, task_id: str, model_used: str | None = None) -> bool:
+    cursor = await db.execute(
+        "UPDATE tasks SET status = 'running', started_at = ?, model_used = ?"
+        " WHERE id = ? AND status = 'queued'",
         (utcnow_iso(), model_used, task_id),
     )
+    return cursor.rowcount == 1
+
+
+async def finish_queued(db: Database, task_id: str, status: str) -> bool:
+    cursor = await db.execute(
+        "UPDATE tasks SET status = ?, summary = ?, finished_at = ?"
+        " WHERE id = ? AND status = 'queued'",
+        (status, f"Task {status}.", utcnow_iso(), task_id),
+    )
+    return cursor.rowcount == 1
 
 
 async def finish(

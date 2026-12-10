@@ -16,6 +16,7 @@ from fultos.brain.loop_steps import emit_progress as _emit_progress  # noqa: F40
 from fultos.brain.loop_steps import needs_visual_check as needs_visual_check
 from fultos.brain.recovery import Recovery
 from fultos.brain.verification_checks import Evidence
+from fultos.core import latency
 from fultos.core.logger import get_logger
 from fultos.integrations.openai_compat import ToolCall
 from fultos.tools.base import ToolContext, ToolResult
@@ -52,7 +53,9 @@ async def run(
         return _stopped(stop, guard, 0, llm)
     state = await loop_steps.init_state(ctx, task_text, guard.max_steps)
     mode = getattr(getattr(settings, "security", None), "mode", "normal")
-    if actions := quick_workflows.match(task_text):
+    with latency.measure("route"):
+        actions = quick_workflows.match(task_text)
+    if actions:
         env = Evidence(ctx, registry, llm, orientation.Observation())
         return await quick_workflows.run(env, mode, state, guard, actions)
     messages = context_builder.build(task_text)
@@ -76,7 +79,8 @@ async def run(
             return _stopped(stop, guard, steps, llm, state)
         steps = step + 1
         state.iteration_count = steps
-        observed = await orientation.observe(ctx, depth)
+        with latency.measure("observe"):
+            observed = await orientation.observe(ctx, depth)
         ctx.extra["observation"] = observed
         current = state.current()
         env = Evidence(ctx, registry, llm, observed)

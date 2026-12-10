@@ -8,6 +8,7 @@ from functools import partial
 from time import monotonic, sleep
 from urllib.parse import urlsplit
 
+from fultos.core import latency
 from fultos.drivers.input import user_activity
 from fultos.drivers.windows import edge, edge_tab_input, start_menu, uia_walk, win_api
 from fultos.drivers.windows.edge import is_youtube as is_youtube
@@ -142,18 +143,21 @@ class BrowserTabs:
             if not _wait_for(tab.hwnd, is_youtube, 1.5):
                 raise OSError("The selected tab is no longer a YouTube page.")
             _navigate(tab, url, mode)
-            if not _wait_for(tab.hwnd, lambda active: same_url(active, url), 5.0):
+            with latency.measure("app_load", "Edge navigation"):
+                loaded = _wait_for(tab.hwnd, lambda active: same_url(active, url), 5.0)
+            if not loaded:
                 raise OSError("Could not verify the requested address in the existing YouTube tab.")
             self.remember(tab.hwnd, "navigated", url)
             return url
         edge.open_url(url)
-        deadline = monotonic() + 2.0
-        while monotonic() < deadline:
-            hwnd = win_api.foreground_window()
-            if hwnd and same_url(address(hwnd), url):
-                self.remember(hwnd, "opened", url)
-                break
-            sleep(0.15)
+        with latency.measure("app_load", "Edge navigation"):
+            deadline = monotonic() + 2.0
+            while monotonic() < deadline:
+                hwnd = win_api.foreground_window()
+                if hwnd and same_url(address(hwnd), url):
+                    self.remember(hwnd, "opened", url)
+                    break
+                sleep(0.15)
         return url
 
 

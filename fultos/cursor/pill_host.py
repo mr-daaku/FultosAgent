@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QObject, Signal
-from PySide6.QtWidgets import QWidget
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtWidgets import QMessageBox, QWidget
 
 from fultos.cursor.provider_dialog import ProviderDialog
 from fultos.link.protocol import Json
@@ -19,9 +19,13 @@ class PillHost(QObject):
         self.dialog: ProviderDialog | None = None
         self.pairing: PairingCard | None = None
         self.state: Json = {}
+        self._approval: QMessageBox | None = None
+        self._approval_id = ""
 
     def apply(self, values: Json) -> None:
         self.state.update(values)
+        if "approval" in values:
+            self._approval_state(values["approval"])
         if self.dialog:
             self.dialog.update_state(values)
         if self.pairing and isinstance(values.get("link"), dict):
@@ -52,3 +56,29 @@ class PillHost(QObject):
         if self.dialog:
             self.dialog.deleteLater()
             self.dialog = None
+
+    def _approval_state(self, value: Json) -> None:
+        token = value.get("id", "")
+        if not token:
+            if self._approval:
+                self._approval.hide()
+                self._approval.deleteLater()
+                self._approval = None
+            return
+        if token == self._approval_id:
+            return
+        self._approval_id = token
+        box = QMessageBox(self.pill)
+        box.setWindowTitle("Fultos approval")
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(f"Allow these actions once?\n\n{value.get('text', '')}")
+        allow, deny = QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No
+        box.setStandardButtons(allow | deny)
+        box.setDefaultButton(deny)
+        box.button(allow).setText("Allow once")
+        box.button(deny).setText("Deny")
+        box.finished.connect(lambda result: self.action.emit(
+            "approval.answer", {"id": token, "allow": result == allow.value},
+        ))
+        self._approval = box
+        box.open()

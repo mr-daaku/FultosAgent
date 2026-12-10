@@ -2,6 +2,10 @@
 
 SQLite, file `data/fultos.db`, WAL mode, foreign keys ON, accessed via `aiosqlite` through `storage/db.py`. One repository file per table in `storage/repositories/`. Migrations = numbered SQL files in `storage/migrations/` (`001_init.sql`, …) applied in order at startup, version in `schema_version`.
 
+Migration `003_task_latency.sql` adds `tasks.perf_json`, `task_steps.stage` and
+`task_steps.started_offset_ms`. Timing rows contain the stage, an optional tool
+or role label, and the duration. Offsets share the task's monotonic input origin.
+
 ## 1. Tables (DDL for `001_init.sql`)
 ```sql
 CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);

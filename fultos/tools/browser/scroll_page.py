@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from fultos.core.logger import get_logger
+from fultos.drivers.browser import media
 from fultos.drivers.input import selector, user_activity
 from fultos.drivers.windows import edge, edge_scroll, edge_tabs, start_menu, win_api
 from fultos.tools.base import (
@@ -19,7 +20,7 @@ from fultos.tools.base import (
     pause_for_owner,
     point_before_click,
 )
-from fultos.tools.browser._navigation import session
+from fultos.tools.browser._navigation import cdp, session
 
 log = get_logger("browser")
 
@@ -43,6 +44,10 @@ class ScrollPage(Tool[ScrollPageParams]):
             if args.amount == 0:
                 raise ValueError("Choose a positive or negative scroll amount.")
             youtube = args.site == "youtube"
+            if isolated := await cdp(ctx):
+                driver, context = isolated
+                if page := driver.active(context, youtube=youtube):
+                    return ToolResult(ok=True, data=await media.scroll(page, args.amount))
             mode = input_mode(ctx)
             windows = await asyncio.to_thread(start_menu.open_windows, "Microsoft Edge")
             tabs = session(ctx)

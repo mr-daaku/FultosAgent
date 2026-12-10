@@ -4,6 +4,8 @@ Folder: `fultos/brain/`. This doc defines how the agent thinks, picks models, re
 
 For planning, orientation, verification, recovery, and playbooks, follow
 [17_AGENT_INTELLIGENCE.md](17_AGENT_INTELLIGENCE.md) wherever the two specs differ.
+For the optional compiled route before this loop, see
+[19_FAST_PATH_AND_GROUNDING.md](19_FAST_PATH_AND_GROUNDING.md).
 
 ## 1. Files
 ```

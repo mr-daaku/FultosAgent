@@ -1,9 +1,18 @@
 # FultosAgent default settings (config/settings.yaml)
 # Layers: config/settings.yaml -> config/permissions.yaml -> .env -> env vars
 agent:
+  fast_path:
+    enabled: true
+    cache: true
+    compiler: true
+    events: true
+    parallel: true
+    grounding: true
+    edge_cdp: false
+    hedge_ms: 800
   max_steps: 15
   max_task_seconds: 600
-  max_parallel_tasks: 1
+  max_parallel_tasks: 3
   progress_mode: plan             # off | key_steps | every_step | plan
   quiet_hours: ""                 # e.g. "23:00-08:00"
   plan: {enabled: true, role: reasoning, max_steps_in_plan: 12, timeout_s: 25}
@@ -72,3 +81,4 @@ voice:
   tts: {progress: true, language: auto, gender: auto}
   mic_enabled: true
   mic_device: ""
+  mic_endpoint_ms: 500

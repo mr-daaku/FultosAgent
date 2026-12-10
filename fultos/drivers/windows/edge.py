@@ -93,6 +93,11 @@ def open_url(value: str) -> str:
         if win_api.foreground_window() != hwnd and not win_api.activate_window(hwnd):
             raise OSError("The requested Edge page is open. Windows refused to focus it.")
         return url
+    return open_new(url)
+
+
+def open_new(value: str) -> str:
+    url = normalize_url(value)
     if executable := _executable():
         subprocess.Popen([executable, url])  # noqa: S603 — fixed executable
     else:
@@ -120,8 +125,10 @@ def _executable() -> str | None:
     return candidate if os.path.isabs(candidate) and os.path.isfile(candidate) else None
 
 
-def search_url(query: str, youtube: bool = False) -> str:
+def search_url(query: str, youtube: bool = False, *, google: bool = False) -> str:
     encoded = quote_plus(query)
+    if google:
+        return f"https://www.google.com/search?q={encoded}"
     if youtube:
         return f"https://www.youtube.com/results?search_query={encoded}"
     return f"https://www.bing.com/search?q={encoded}"

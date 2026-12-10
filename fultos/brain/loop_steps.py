@@ -1,5 +1,4 @@
 """Tool dispatch and context helpers used by the agent loop."""
-
 from __future__ import annotations
 
 import json
@@ -7,10 +6,11 @@ from typing import Any, cast
 
 from fultos.brain import ask_policy, context_builder, orientation, planner, playbooks, verifier
 from fultos.brain.loop_guard import LoopGuard
+from fultos.brain.plan_hooks import allowed_recovery, finish_report, outstanding_checks
 from fultos.brain.plan_hooks import bind as bind_plan
-from fultos.brain.plan_hooks import finish_report
 from fultos.brain.task_state import ActionRecord, PlanStep, TaskState
 from fultos.brain.verification_checks import Evidence, Verdict
+from fultos.core import latency
 from fultos.core.logger import get_logger
 from fultos.integrations.openai_compat import ToolCall
 from fultos.security import gate, permissions
@@ -30,7 +30,8 @@ async def init_state(ctx: ToolContext, goal: str, max_iterations: int = 15) -> T
     state = TaskState(goal, max_iterations=max_iterations)
     ctx.extra["task_state"] = state
     ctx.extra.pop("persist_plan", None)
-    if ctx.db is not None and ctx.task_id and await tasks_repo.get(ctx.db, ctx.task_id):
+    if (not ctx.extra.get("subprogram") and ctx.db is not None
+            and ctx.task_id and await tasks_repo.get(ctx.db, ctx.task_id)):
         ctx.extra["persist_plan"] = True
     await save_state(ctx, state)
     return state
@@ -53,7 +54,9 @@ async def record_result(
     observation = (json.dumps(result.data, ensure_ascii=False, default=str) if result.ok
                    else result.error or "Tool failed.")
     verification = verdict.render() if verdict else ""
-    arguments = cast(dict[str, Any], redact_obj(call.arguments))
+    recorded = (dict(call.arguments, text="[private]") if call.name == "desktop.set_value"
+                else call.arguments)
+    arguments = cast(dict[str, Any], redact_obj(recorded))
     if len(serialized := json.dumps(arguments, ensure_ascii=False, default=str)) > 1400:
         arguments = {"preview": serialized[:1400]}
     state.history.append(ActionRecord(
@@ -71,7 +74,8 @@ async def prepare_plan(
     config = getattr(ctx.settings.agent, "plan", None)
     if not config or not config.enabled or not planner.needs_plan(state.goal):
         return None
-    observed = await orientation.observe(ctx)
+    with latency.measure("observe"):
+        observed = await orientation.observe(ctx)
     recalled = await memories_repo.search(ctx.db, state.goal, limit=4) if ctx.db else []
     planning = planner.PlannerContext(tools, observed, [row["content"][:300] for row in recalled])
     planning.hints = context_builder.browser_context(ctx.extra.get("browser_tabs"), state.goal)
@@ -79,7 +83,8 @@ async def prepare_plan(
     if books:
         log.info("planner playbooks: " + ", ".join(book.name for book in books))
         planning.hints += "\n" + playbooks.render(books)
-    draft = await planner.make_plan(llm, config, state.goal, planning)
+    with latency.measure("plan_llm"):
+        draft = await planner.make_plan(llm, config, state.goal, planning)
     if draft and draft.kind == "clarify":
         ctx.extra["planner_question"] = draft.question or draft.clarify
         state.record("planner", f"Essential detail missing: {ctx.extra['planner_question']}")
@@ -95,7 +100,6 @@ async def prepare_plan(
     else:
         return draft
     state.steps[0].status = "doing"
-
     bind_plan(ctx, llm, state, planning, config)
     await save_state(ctx, state)
     if getattr(ctx.settings.agent, "progress_mode", None) == "plan":
@@ -103,16 +107,17 @@ async def prepare_plan(
     return draft if draft and draft.kind == "task" else None
 
 
-async def execute_call(
-    ctx: ToolContext, registry: Any, mode: str, call: ToolCall, step: int
-) -> ToolResult:
+async def execute_call(ctx: ToolContext, registry: Any, mode: str, call: ToolCall,
+                       step: int) -> ToolResult:
+    if not allowed_recovery(ctx, call):
+        return ToolResult(ok=False, error="Recovery is limited to the original step.")
     denied = ctx.extra.setdefault("denied_calls", {})
     key = (call.name, json.dumps(call.arguments, sort_keys=True))
     if key in denied:
         return ToolResult(ok=False, error=denied[key])
     decision = await gate.check(
         call.name, call.arguments, db=ctx.db, task_id=ctx.task_id,
-        actor=ctx.actor, registry=registry, mode=mode,
+        actor=ctx.actor, registry=registry, mode=mode, permit=ctx.extra.get("approval_permit"),
     )
     if not decision.allowed:
         log.warning(f"gate denied {call.name}: {decision.reason}")
@@ -129,15 +134,19 @@ async def execute_call(
         return ToolResult(ok=False, error="The plan is complete. Summarize the verified result.")
     if ctx.bus is not None and not call.name.startswith("meta."):
         await ctx.bus.emit("tool.started", task_id=ctx.task_id, tool=call.name, step=step)
+    if (interrupt := ctx.extra.get("interrupt")) is not None and interrupt.is_set():
+        return ToolResult(ok=False, error="Task cancelled before tool dispatch.")
     return await registry.execute(call.name, call.arguments, ctx)
 
 
 async def checked_call(
     env: Evidence, mode: str, state: TaskState, call: ToolCall, step: int,
 ) -> tuple[ToolResult, Verdict | None]:
-    previous = state.current()
-    result = await execute_call(env.ctx, env.registry, mode, call, step)
-    verdict = await verifier.verify_action(state, call, result, env)
+    previous, result = state.current(), await execute_call(env.ctx, env.registry, mode, call, step)
+    with latency.measure("verify", call.name):
+        verdict = await verifier.verify_action(state, call, result, env)
+    if verdict and verdict.status == "ok":
+        latency.mark("first_verified")
     if previous is not state.current() and result.ok:
         env.ctx.extra.pop("last_denial", None)
     await record_result(env.ctx, state, call, result, previous, verdict, step)
@@ -147,15 +156,10 @@ async def checked_call(
     return result, verdict
 
 
-def outstanding_checks(ctx: ToolContext) -> bool:
-    state = ctx.extra.get("task_state")
-    return bool(state and state.current())
-
-
 async def emit_progress(
     ctx: ToolContext, settings: Any, step: int, tool_name: str
 ) -> None:
-    if ctx.bus is None:
+    if ctx.bus is None or ctx.extra.get("subprogram"):
         return
     mode = getattr(getattr(settings, "agent", None), "progress_mode", "key_steps")
     if mode == "off" or (mode == "key_steps" and not needs_visual_check([tool_name])):

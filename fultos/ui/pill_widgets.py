@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from html import escape
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtGui import QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QLabel, QToolButton, QWidget
 
 from fultos.ui import theme
@@ -103,3 +104,20 @@ class TranscriptBubble(QLabel):
             top = self.pill.y() + self.pill.height() + 7
         left = self.pill.x() + (self.pill.width() - self.width()) // 2
         self.move(max(area.left(), min(left, area.right() - self.width() + 1)), top)
+
+
+def paint_status_frame(widget: QWidget, attention: bool) -> None:
+    p = QPainter(widget)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    rect = QRectF(widget.rect()).adjusted(2, 2, -2, -3)
+    radius = rect.height() / 2
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(theme.tint(theme.DANGER_GLOW, 38), 3))
+    p.drawRoundedRect(rect.translated(0, 1), radius, radius)
+    glow = QLinearGradient(0, 0, 0, widget.height())
+    glow.setColorAt(0.0, theme.tint(theme.SURFACE, 249))
+    glow.setColorAt(1.0, theme.tint(theme.BG_DEEP, 251))
+    p.setBrush(glow)
+    rim = 240 if attention else 124
+    p.setPen(QPen(theme.tint(theme.ACCENT_LIGHT, rim), 1))
+    p.drawRoundedRect(rect, radius, radius)

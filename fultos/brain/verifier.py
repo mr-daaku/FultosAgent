@@ -10,9 +10,11 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from fultos.brain import orientation
+from fultos.brain.native_verdicts import verified as _verified_tool_action
 from fultos.brain.task_state import TaskState
 from fultos.brain.verification_checks import Check, Evidence, Verdict, check_once, match
 from fultos.core.logger import get_logger
+from fultos.drivers.ui import events
 from fultos.integrations.openai_compat import ToolCall
 from fultos.tools.base import ToolResult
 
@@ -20,7 +22,7 @@ log = get_logger("brain")
 UI_CHANGING = (
     "mouse.", "keyboard.", "ui.", "windows.ui_click", "windows.focus", "windows.minimize",
     "windows.maximize", "windows.close", "windows.open_app", "browser.",
-    "windows.notepad_write", "windows.open_settings",
+    "windows.notepad_write", "windows.open_settings", "windows.press_control", "windows.calculate",
     "desktop.click", "desktop.set_value", "desktop.act", "desktop.open_surface",
 )
 
@@ -32,7 +34,6 @@ def changes_ui(name: str) -> bool:
 async def run_check(
     spec: dict[str, Any], env: Evidence, first: orientation.Observation | None = None,
 ) -> Verdict:
-    """Poll an objective outcome so a late app or dialog can still pass."""
     try:
         check = Check.model_validate(spec)
     except ValueError:
@@ -52,7 +53,7 @@ async def _poll(
     verdict = Verdict("uncertain", "No observation.")
     for index in range(1 if once else config.poll_tries):
         if index:
-            await asyncio.sleep(config.poll_ms / 1000)
+            await events.changed(config.poll_ms / 1000)
         try:
             observed = first if index == 0 and first is not None else await orientation.sample()
             verdict = await evaluate(observed)
@@ -175,26 +176,3 @@ async def _native_evidence(
         return Verdict("uncertain", "Screen changed. Check the intended outcome." if changes
                        else "Screen unchanged. Check the intended outcome.")
     return Verdict("uncertain", "No independent check for this outcome.")
-
-
-def _verified_tool_action(name: str, result: ToolResult) -> Verdict | None:
-    data = result.data if isinstance(result.data, dict) else {}
-    if name == "windows.notepad_write" and data.get("text_verified") is True:
-        return Verdict("ok", "Read the exact text back from Notepad.")
-    if name == "windows.open_settings" and data.get("page_verified") == "installed_apps":
-        return Verdict("ok", "Installed apps is visible in Windows Settings.")
-    if name in {"browser.play_youtube", "browser.youtube_control"}:
-        if data.get("paused") is True:
-            return Verdict("ok", "YouTube player reported paused playback.")
-        first, last = data.get("position_from_s"), data.get("position_to_s")
-        if isinstance(first, (int, float)) and isinstance(last, (int, float)) and last > first:
-            return Verdict("ok", f"YouTube playhead advanced from {first:.1f} to {last:.1f} s.")
-        return Verdict("failed", "YouTube playback could not be verified.")
-    if name == "browser.scroll_page":
-        first, last = data.get("from_percent"), data.get("to_percent")
-        if isinstance(first, (int, float)) and isinstance(last, (int, float)) and first != last:
-            return Verdict("ok", f"Edge page position moved from {first:.1f}% to {last:.1f}%.")
-        if isinstance(distance := data.get("delta_pixels"), (int, float)) and distance:
-            return Verdict("ok", f"Edge accessibility landmarks moved {abs(distance):.0f} pixels.")
-        return Verdict("failed", "Edge page movement could not be verified.")
-    return None

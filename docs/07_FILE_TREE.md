@@ -25,6 +25,9 @@ FultosAgent/
 │   ├── 18_LINK_AND_MIC.md          # LAN protocol, PC microphone and desktop UI
 │   ├── PHONE_TEST.md              # real phone acceptance steps
 │   ├── 19_TASK_EXECUTION.md        # browser follow-ups, execution, voice and logs
+│   ├── PERF_BASELINE.md           # reproducible Windows benchmark and stage measurements
+│   ├── EVAL.md                    # golden commands and protected live results
+│   ├── 19_FAST_PATH_AND_GROUNDING.md
 │   ├── MIC_APP_UPDATE_PROMPT.md     # Android follow-up prompt for the owner
 │   └── screens/                   # synthetic PNGs by view and DPI from ui_snap.py
 ├── data/                           # runtime (gitignored): fultos.db, screenshots/, artifacts/, backups/
@@ -39,6 +42,11 @@ FultosAgent/
 │   ├── mock_phone.py               # Link client CLI, WAV and PNG diagnostics
 │   ├── ui_snap.py                  # repeatable settings and pill screenshots
 │   ├── bench_desktop.py            # native and optional backend comparison
+│   ├── bench_commands.py           # repeat commands through the real channel/worker paths
+│   ├── feedback_to_test.py         # review a local task trace as a golden case
+│   ├── bench_compiler.py            # measured comparison of configured Fast routes
+│   ├── bench_fixtures.py           # benchmark cases and protected desktop fixtures
+│   ├── bench_report.py             # summarize measured samples
 │   └── setup_models.py             # auto-fill models.json from the live NIM catalog
 ├── fultos/
 │   ├── __init__.py                 # __version__, API_VERSION
@@ -53,6 +61,7 @@ FultosAgent/
 │   │   ├── link_controls.py        # local adapter, port, key mode and firewall actions
 │   │   ├── desktop_status.py       # task and connection status sent to the pill
 │   │   ├── connection_quality.py   # model API response latency for the desktop pill
+│   │   ├── latency.py              # per-task monotonic marks and timing spans
 │   │   ├── inbound.py              # shared channel intake and task control
 │   │   ├── voice_runtime.py        # PC mic and voice status routing
 │   │   ├── providers.py            # provider profiles and Windows credentials
@@ -61,6 +70,11 @@ FultosAgent/
 │   │   ├── logger.py               # per-category loguru sinks
 │   │   ├── event_bus.py
 │   │   ├── task_manager.py         # create/queue/cancel/pause tasks
+│   │   ├── task_control.py         # priority intake and stop generation
+│   │   ├── feedback.py             # private owner-reported task traces
+│   │   ├── task_results.py         # terminal task and timing persistence
+│   │   ├── task_runner.py          # bind the agent loop to the task worker
+│   │   ├── resource_locks.py      # shared desktop input, window and browser limits
 │   │   ├── lifecycle.py            # single-instance mutex, signals, graceful shutdown
 │   │   ├── hotkeys.py              # global kill-switch hotkey
 │   │   └── errors.py
@@ -70,11 +84,19 @@ FultosAgent/
 │   │   ├── task_state.py  orientation.py  reflector.py  loop_steps.py  plan_hooks.py  playbooks.py
 │   │   ├── recovery.py  ask_policy.py  loop_outcome.py  simple_tasks.py  media_intent.py
 │   │   ├── quick_workflows.py      # verified sequences for recognized requests
+│   │   ├── program.py skills.py compiler.py executor.py fast_path.py native_verdicts.py
+│   │   ├── provider_race.py
+│   │   ├── button_skills.py
+│   │   ├── command_skills.py
+│   │   ├── control_picker.py
+│   │   ├── parallel_plan.py       # run ready program steps under shared locks
+│   │   ├── plan_approval.py       # preview required approvals before program execution
 │   │   ├── playbooks/  open-app-and-verify.md notepad-write-save.md save-as-dialog.md
 │   │   │              explorer-open-folder.md edge-search-and-open.md youtube-play-first-result.md
 │   │   │              calculator-basic.md windows-settings-navigate.md
 │   │   │              copy-paste-between-apps.md close-app-unsaved-prompt.md
-│   │   └── prompts/ (system.md planner.md reflector.md verifier.md compaction.md vision_describe.md)
+│   │   └── prompts/ (system.md planner.md compiler.md reflector.md verifier.md
+│   │                 compaction.md vision_describe.md)
 │   ├── security/
 │   │   ├── auth.py                 # owner check (telegram id, api token)
 │   │   ├── gate.py                 # security.gate(): allow/confirm/deny
@@ -102,16 +124,22 @@ FultosAgent/
 │   │   ├── browser/    open_url.py web_search.py play_youtube.py youtube_control.py scroll_page.py
 │   │   │               _player.py _navigation.py download_file.py
 │   │   ├── memory/     remember.py recall.py forget.py
+│   │   ├── windows/    press_control.py calculate.py save_note.py _start_launch.py
 │   │   ├── schedule/   add_schedule.py list_schedules.py remove_schedule.py
-│   │   ├── desktop/    __init__.py _common.py snapshot.py find.py get.py click.py set_value.py
+│   │   ├── desktop/    __init__.py _common.py _actions.py snapshot.py find.py get.py click.py set_value.py
 │   │   │               act.py wait.py open_surface.py notifications.py
 │   │   └── meta/       ask_user.py wait.py done.py load_tools.py plan_update.py replan.py
 │   ├── drivers/
+│   │   ├── ui/                     # desktop event and UI grounding utilities
+│   │   │   ├── __init__.py
+│   │   │   ├── events.py index.py matching.py action.py marks.py
+│   │   │   └── calculator.py
+│   │   ├── browser/    __init__.py edge_cdp.py media.py
 │   │   ├── input/      base.py uia_driver.py postmsg_driver.py sendinput_driver.py selector.py user_activity.py
 │   │   ├── screen/     capture.py monitors.py diff.py ocr_engine.py
 │   │   ├── windows/    win_api.py win_state.py uia_walk.py processes.py speech.py start_menu.py edge.py youtube.py known_folders.py open_paths.py
 │   │   │               edge_tabs.py edge_tab_input.py youtube_sidebar.py edge_scroll.py
-│   │   │               builtin_apps.py notepad_editor.py
+│   │   │               builtin_apps.py notepad_editor.py app_index.py
 │   │   ├── desktop/    __init__.py agent_desktop.py envelope.py refs.py
 │   │   └── shell/      powershell.py cmd.py
 │   ├── cursor/
@@ -133,6 +161,7 @@ FultosAgent/
 │   │   ├── view.py                 # viewing lifecycle and local privacy acknowledgement
 │   │   ├── bridge.py               # Link messages and task events
 │   │   ├── audio_receiver.py       # recording input validation and end metrics
+│   │   ├── transcription.py        # Link voice timing, results and terminal status
 │   │   ├── phone_status.py         # rate-limited phone status and terminal idle updates
 │   │   └── firewall.py             # owner-initiated Windows firewall action
 │   ├── ui/
@@ -142,8 +171,9 @@ FultosAgent/
 │   │       screen_page.py  appearance_page.py  about_page.py  model_editor.py
 │   ├── channels/
 │   │   ├── base.py                 # Channel ABC: start(), stop(), send(OutboundEvent)
-│   │   ├── telegram/   bot.py handlers.py auth.py formatter.py confirm_buttons.py media.py polling.py
-│   │   └── voice/      audio_in.py stt.py vad.py mic_pc.py mic_stream.py tts.py
+│   │   ├── telegram/   bot.py handlers.py notifier.py auth.py formatter.py confirm_buttons.py
+│   │   │               media.py polling.py
+│   │   └── voice/      audio_in.py stt.py cloud_asr.py vad.py mic_pc.py mic_stream.py tts.py
 │   │                   spoken_progress.py
 │   │                   wake_word.py voice_channel.py
 │   ├── api/
@@ -153,15 +183,21 @@ FultosAgent/
 │   ├── scheduler/      scheduler.py watcher_runner.py
 │   ├── mcp/            client.py server.py bridge.py
 │   ├── integrations/   nvidia_nim.py openai_compat.py tool_calls.py edge_tts_provider.py
+│   │                   fast_options.py
 │   │                   whisper_local.py whisper_commands.py telegram_files.py
 │   ├── storage/
 │   │   ├── db.py  migrations/001_init.sql  migrations/002_task_plans.sql
+│   │   │         migrations/003_task_latency.sql
+│   │   │         migrations/004_intent_cache.sql
 │   │   └── repositories/ tasks_repo.py steps_repo.py messages_repo.py memories_repo.py
 │   │                     confirmations_repo.py audit_repo.py schedules_repo.py
 │   │                     watchers_repo.py settings_repo.py tool_stats_repo.py task_plans_repo.py
+│   │                     perf_repo.py
+│   │                     intent_cache_repo.py
 │   ├── tray/           tray.py
 │   └── utils/          paths.py time.py text.py retry.py image.py winutil.py
 └── tests/
+    ├── commands/       golden_commands.yaml test_golden_commands.py
     ├── conftest.py     fakes/ (fake_llm.py fake_driver.py fake_overlay.py fake_cursor.py fake_agent_desktop.py)
     ├── unit/           tools/<category>/test_<feature>.py, security/, brain/, storage/, channels/, drivers/, cursor/
     │                    brain/test_orientation.py  brain/test_planner.py  brain/test_verifier.py
@@ -169,9 +205,10 @@ FultosAgent/
     │                    tools/browser/test_edge.py test_play_youtube.py test_scroll_page.py
     │                    drivers/windows/test_youtube.py cursor/test_status_pill.py
     │                    drivers/windows/test_open_paths.py
+    │                    drivers/windows/test_app_index.py
     │                    tools/windows/test_open_app_reuse.py
     │                    drivers/desktop/test_adapter.py
-    │                    tools/desktop/test_read_only.py
+    │                    tools/desktop/test_read_only.py test_actions.py
     │                    test_model_config.py
     │                    link/test_link_{protocol,auth,session,server,screen_stream,netinfo,firewall}.py
     │                    link/test_link_pairing.py  ui/test_pairing_card.py
@@ -181,6 +218,10 @@ FultosAgent/
     │                    core/test_provider_catalog.py
     │                    tools/windows/test_quick_apps.py  core/test_connection_quality.py
     │                    channels/voice/test_tts.py
+    │                    core/test_latency.py
+    │                    brain/test_fast_path.py brain/test_provider_race.py
+    │                    core/test_resource_locks.py  drivers/ui/test_grounding.py
+    │                    core/test_desktop_status.py
     │                    channels/voice/test_{audio_in,stt,vad,mic_pc,mic_stream}.py
     │                    core/test_{link_settings,link_runtime,inbound}.py  ui/test_{pill,settings}.py
     ├── integration/    test_notepad_flow.py test_telegram_flow.py test_telegram_plan.py test_api.py

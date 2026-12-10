@@ -13,7 +13,7 @@ from fultos.tools.browser._navigation import open_page
 
 class SearchParams(BaseModel):
     query: str = Field(min_length=1, max_length=1000)
-    site: Literal["web", "youtube"] = "web"
+    site: Literal["web", "youtube", "google"] = "web"
 
 
 class WebSearch(Tool[SearchParams]):
@@ -29,11 +29,15 @@ class WebSearch(Tool[SearchParams]):
         show_intent(ctx)
         try:
             youtube = args.site == "youtube"
-            target = edge.search_url(args.query, youtube=youtube)
+            options = {"google": True} if args.site == "google" else {}
+            target = edge.search_url(args.query, youtube=youtube, **options)
             url = await open_page(ctx, target, youtube=youtube)
         except Exception as exc:  # noqa: BLE001 — a native navigation error is a tool result
             return ToolResult(ok=False, error=f"Could not open search in Microsoft Edge: {exc}")
-        return ToolResult(ok=True, data={"browser": "Microsoft Edge", "url": url})
+        return ToolResult(ok=True, data={
+            "browser": "Microsoft Edge", "url": url,
+            "verified_url": ctx.extra.get("verified_edge_url") == url,
+        })
 
 
 TOOL = WebSearch()

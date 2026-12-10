@@ -37,10 +37,23 @@ async def search(db: Database, query: str, limit: int = 5) -> list[dict[str, Any
     """Top `limit` memories matching `query` (LIKE now; FTS5 ranking in T2.2)."""
     like = f"%{query}%"
     return await db.fetchall(
-        "SELECT * FROM memories WHERE content LIKE ? OR key LIKE ?"
+        "SELECT * FROM memories WHERE kind <> 'ui_selector' AND (content LIKE ? OR key LIKE ?)"
         " ORDER BY importance DESC, id DESC LIMIT ?",
         (like, like, limit),
     )
+
+
+async def ui_selector(db: Database, key: str) -> str:
+    row = await db.fetchone(
+        "SELECT content FROM memories WHERE kind = 'ui_selector' AND key = ?"
+        " ORDER BY id DESC LIMIT 1", (key,),
+    )
+    return row["content"] if row else ""
+
+
+async def remember_selector(db: Database, key: str, automation_id: str) -> None:
+    if automation_id and automation_id != await ui_selector(db, key):
+        await add(db, kind="ui_selector", key=key, content=automation_id, importance=1)
 
 
 async def touch(db: Database, memory_id: int) -> None:

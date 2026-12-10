@@ -60,7 +60,8 @@ def _format(record: Any) -> str:
     task = f"task={extra['task_id']} | " if extra.get("task_id") else ""
     t = record["time"]
     ts = t.strftime("%Y-%m-%d %H:%M:%S.") + f"{t.microsecond // 1000:03d}"
-    return f"{ts} | {record['level'].name:<5} | {tool} | {task}{redact(str(record['message']))}\n"
+    extra["safe_message"] = redact(str(record["message"]))
+    return f"{ts} | {record['level'].name:<5} | {tool} | {task}{{extra[safe_message]}}\n"
 
 
 _LEVEL = "INFO"

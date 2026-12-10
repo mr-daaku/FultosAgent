@@ -127,7 +127,8 @@ def _check_telegram() -> Check:
     if not _env_values().get("TELEGRAM_BOT_TOKEN"):
         return Check("telegram", "warn", "TELEGRAM_BOT_TOKEN missing in .env")
     return Check(
-        "telegram", "ok", "enabled — commands /start /status /plan /stop /screenshot /link"
+        "telegram", "ok",
+        "enabled — commands /start /status /plan /perf /bad /stop /screenshot /link",
     )
 
 

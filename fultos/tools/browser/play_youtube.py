@@ -9,6 +9,7 @@ from time import monotonic, perf_counter
 from pydantic import BaseModel, Field
 
 from fultos.core.logger import get_logger
+from fultos.drivers.browser import media
 from fultos.drivers.windows import edge, edge_tabs, start_menu, youtube
 from fultos.tools.base import (
     Risk,
@@ -16,7 +17,7 @@ from fultos.tools.base import (
     ToolContext,
     ToolResult,
 )
-from fultos.tools.browser._navigation import open_page, session
+from fultos.tools.browser._navigation import cdp, open_page, session
 from fultos.tools.browser._player import _pointer, _verify_playing
 
 log = get_logger("browser")
@@ -47,6 +48,10 @@ class PlayYoutube(Tool[PlayYoutubeParams]):
             video_id = youtube.video_id(query)
             url = (f"https://www.youtube.com/watch?v={video_id}" if video_id
                    else edge.search_url(query, youtube=True))
+            if isolated := await cdp(ctx):
+                driver, context = isolated
+                page = await driver.navigate(context, url, youtube=True)
+                return ToolResult(ok=True, data=await media.play(page, search=not video_id))
             tabs = session(ctx)
             reused = await asyncio.to_thread(_reusable, tabs, query) if tabs else None
             if reused:

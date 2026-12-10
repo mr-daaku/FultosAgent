@@ -94,7 +94,9 @@ class AgentDesktop:
         accessibility = (status_data.get("permissions") or {}).get("accessibility") or {}
         if (not status.ok or status_data.get("ready") is False or privacy.get("ok") is False
                 or accessibility.get("state") not in {None, "granted"}):
-            error = status.error.code if status.error else "UIA_UNAVAILABLE"
+            privacy_error = privacy.get("error", {})
+            error = (status.error.code if status.error
+                     else privacy_error.get("code", "UIA_UNAVAILABLE"))
             return Probe("warn", f"agent-desktop blocked or unavailable ({error})")
         data = version.data
         reported = data.get("version", version.version) if isinstance(data, dict) else data
